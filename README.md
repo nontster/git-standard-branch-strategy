@@ -2,7 +2,7 @@
 
 มาตรฐานกลางสำหรับ **Branching Strategy**, **Release & Artifact Promotion Workflow**, **Rollback & Incident Recovery** และ **Governance / Compliance Gates** สำหรับสถาบันการเงินที่มีการกำกับดูแลอย่างเข้มงวด (เช่น ธปท. / BOT, PCI-DSS, ISO/IEC 27001) โดยออกแบบภายใต้ข้อจำกัดจริงที่องค์กร **ยังไม่มี Feature Flag Platform** และมีการพัฒนาหลาย feature พร้อมกันโดยไม่ใช่ทุก feature จะถูก release
 
-> **Core Scope:** ยึด **Containerized Backend / Microservices (One repo per service)** เป็นแกนหลัก พร้อมแนวทางปรับใช้และข้อยกเว้นสำหรับ **Web Frontend (SPA/SSR)**, **Mobile App (iOS/Android)** และ **Monolith / Shared Repository** ใน [05-application-adaptations.md](docs/05-application-adaptations.md)
+> **Core Scope (2 Golden Paths / Paved Roads):** ยึดหลัก **"Simple by Default, Specialized by Exception"** โดยทุก path ต้องปฏิบัติตาม **Core Enterprise Invariants** ชุดเดียวกัน 100% — ใช้ **Golden Path 1 (Standard / Default)** สำหรับ Polyrepo Microservices, Web/Mobile, Modular Monolith และ Domain Monorepo (Lockstep Release) ดูใน [05-application-adaptations.md](docs/05-application-adaptations.md) และแยก **Golden Path 2 (Specialized / Opt-In Paved Road)** สำหรับ Independent Multi-Service Monorepo ไว้ใน [06-monorepo-paved-road.md](docs/06-monorepo-paved-road.md)
 
 ---
 
@@ -21,7 +21,21 @@
 
 ---
 
-## 2. สรุปข้อจำกัดและแนวทางออกแบบ (Constraints & Architectural Solutions)
+## 2. Golden Path / Paved Road Selection Matrix
+
+เลือกรูปแบบมาตรฐานให้ตรงกับโครงสร้าง repository และลักษณะการปล่อยระบบ (ทุก path บังคับใช้ Core Invariants เหมือนกัน):
+
+| รูปแบบ Application / Repo | ลักษณะการปล่อย (Release Unit) | Golden Path | สถานะการใช้งาน | เอกสารอ้างอิง |
+| :--- | :--- | :--- | :--- | :--- |
+| **Polyrepo Microservices / APIs** *(1 repo/service)* | 1 artifact ต่อ 1 repo | **Golden Path 1** *(Standard)* | Default | เอกสาร `01`–`04` |
+| **Web Frontend (SPA/SSR) / Mobile App** | 1 artifact ต่อ 1 repo *(ปรับ runtime config / store rollout)* | **Golden Path 1** *(Standard)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
+| **Modular Monolith** | 1 repo = 1 deployable artifact | **Golden Path 1** *(Standard)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
+| **Domain Monorepo (Lockstep Release)** | 2–5 services ในโดเมนเดียวกัน ปล่อยพร้อมกันเป็นชุดเดียว | **Golden Path 1** *(Multi-Artifact Variant)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
+| **Independent Multi-Service Monorepo** | หลาย microservices + `libs/*` ปล่อยแยกอิสระ | **Golden Path 2** *(Specialized)* | **Opt-In (ต้องผ่าน ARB Gate)** | [06-monorepo-paved-road.md](docs/06-monorepo-paved-road.md) |
+
+---
+
+## 3. สรุปข้อจำกัดและแนวทางออกแบบ (Constraints & Architectural Solutions)
 
 | ข้อจำกัดทางธุรกิจ/เทคนิค | แนวทางแก้ปัญหาเชิงสถาปัตยกรรม | อ้างอิง |
 | :--- | :--- | :--- |
@@ -34,7 +48,7 @@
 
 ---
 
-## 3. ภาพรวมสถาปัตยกรรม End-to-End (Architecture Overview)
+## 4. ภาพรวมสถาปัตยกรรม End-to-End (Architecture Overview)
 
 ```mermaid
 flowchart LR
@@ -89,9 +103,9 @@ flowchart LR
 
 ---
 
-## 4. Quick Reference Cheat Sheet
+## 5. Quick Reference Cheat Sheet
 
-### 4.1 Branch Types Summary
+### 5.1 Branch Types Summary
 
 | Branch Pattern | Base | Target | วัตถุประสงค์ |
 | :--- | :--- | :--- | :--- |
@@ -102,7 +116,7 @@ flowchart LR
 | `hotfix/<x.y.z>` | `main` (`vX.Y.Z`) | `main` + active `release/*` | แก้ไขเหตุฉุกเฉินระดับ P1/P0 บน Production |
 | `dev` *(optional / disposable)* | `main` | **ห้าม merge ขึ้นข้างบน** | Integration sandbox ชั่วคราวสำหรับทดสอบใน DEV |
 
-### 4.2 Environment & Artifact Matrix
+### 5.2 Environment & Artifact Matrix
 
 | Environment | แหล่ง Artifact | Tag / Digest Policy | วัตถุประสงค์ | การอนุมัติหลัก |
 | :--- | :--- | :--- | :--- | :--- |
@@ -112,7 +126,7 @@ flowchart LR
 | **Staging** | Promote digest จาก UAT | Digest เดิม (หรือ `hf.N` สำหรับ P1) | Prod-like performance, DR, smoke, regression | QA Lead + Release Manager |
 | **Prod** | Copy digest เข้า Prod Registry | Digest เดิมผ่าน Promotion Gate | Live Production (Canary / Blue-Green) | Business UAT + CAB + SRE/Ops |
 
-### 4.3 Golden Rules 5 ข้อ (Non-Negotiable)
+### 5.3 Golden Rules 5 ข้อ (Non-Negotiable)
 
 1. **`main` = Production เสมอ:** ห้าม merge feature ที่ยังไม่ขึ้น Production เข้า `main` และห้าม merge `dev` เข้า `release/*` หรือ `main`
 2. **Build Once, Promote by Digest:** Build image จาก `release/*` หรือ `hotfix/*` เพียงครั้งเดียว แล้ว promote ด้วย `image@sha256:...` เท่านั้น ห้าม rebuild ข้าม environment
@@ -122,10 +136,12 @@ flowchart LR
 
 ---
 
-## 5. สารบัญเอกสาร (Documentation Index)
+## 6. สารบัญเอกสาร (Documentation Index)
 
 1. **[01-branching-strategy.md](docs/01-branching-strategy.md)** — โครงสร้าง Branch, การเปรียบเทียบโมเดล, Selective Release Composition, การถอด Feature กลางคัน, Concurrent Releases และ Post-Deploy Finalization
 2. **[02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md)** — กติกา Build-Once Promote-Many, Versioning/Tagging, GitOps Two-Repo Architecture, Registry Isolation, End-to-End Promotion Sequence, Bugfix Re-promotion และ Push-based Alternative
 3. **[03-rollback-and-incident-recovery.md](docs/03-rollback-and-incident-recovery.md)** — Progressive Delivery, Decision Matrix (Rollback vs Roll-Forward), Artifact-First Rollback Playbook, Expand-and-Contract DB/API Standard และ P1 Emergency Hotfix Workflow
 4. **[04-governance-and-compliance-gates.md](docs/04-governance-and-compliance-gates.md)** — SoD RACI Matrix, Compliance-as-Code Enforcement (Branch Protection, Security/SBOM/Signing, Kyverno/OPA Admission Control, `main`-ancestry Gate), Gate Checklists และ Audit Evidence Package
-5. **[05-application-adaptations.md](docs/05-application-adaptations.md)** — แนวทางปรับใช้สำหรับ Web Frontend (SPA/SSR), Mobile Apps (iOS/Android), Monolith/Shared Repo และ Roadmap การนำ Feature Flags เข้ามาใช้ในอนาคต
+5. **[05-application-adaptations.md](docs/05-application-adaptations.md)** — แนวทางปรับใช้สำหรับ Web Frontend (SPA/SSR), Mobile Apps (iOS/Android), การจำแนก Monolith/Monorepo 3 รูปแบบ (Modular Monolith, Domain Monorepo Lockstep Release, และจุดส่งต่อสู่ Golden Path 2) พร้อม Roadmap สู่ Feature Flags
+6. **[06-monorepo-paved-road.md](docs/06-monorepo-paved-road.md)** — **Golden Path 2 (Specialized / Opt-In Paved Road)** สำหรับ Independent Multi-Service Monorepo (ARB Entry Criteria, Service-Scoped Naming, Path-Restriction Gate, Affected-Path `main`-Ancestry Gate และ Shared Library Governance)
+7. **[07-database-migration-liquibase.md](docs/07-database-migration-liquibase.md)** — **Database Migration & Liquibase Branching Standard** (DB-per-Service vs Shared Core DB, Timestamp/Ticket Naming, Immutable Changesets, Build-Once Migration Image & PreSync Job, การจัดการ SIT/UAT DB Drift และ `update-sql` / DBA / CAB Gates)

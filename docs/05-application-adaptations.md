@@ -41,19 +41,46 @@
 
 ---
 
-## 3. Monolith / Large Shared Repository
+## 3. Monolith & Monorepo Classification (การจำแนก 3 รูปแบบ)
 
-### ข้อจำกัดเฉพาะ
-- หลายทีมพัฒนาหลาย feature พร้อมกันใน repository เดียว ทำให้โอกาสเกิด **merge conflict** และ **release coupling** สูงมากเมื่อไม่มี Feature Flags
+เพื่อไม่ให้ทีมส่วนใหญ่ต้องแบกรับความซับซ้อนเกินจำเป็น มาตรฐานนี้แบ่ง Monolith / Monorepo ออกเป็น **3 ประเภทชัดเจน** และกำหนด Golden Path ที่เหมาะสมสำหรับแต่ละประเภท:
 
-### แนวทางปรับใช้เพื่อลดความเสี่ยง
+| ประเภท Monorepo | ลักษณะโครงสร้าง | Golden Path | แนวทางการ Release |
+| :--- | :--- | :--- | :--- |
+| **1. Modular Monolith** | 1 repo = 1 deployable artifact (หลายโมดูลธุรกิจในโค้ดเบสเดียว) | **Golden Path 1** *(Standard / Default)* | ปล่อยเป็น 1 artifact เดียวต่อ `release/<x.y.z>` |
+| **2. Domain Monorepo (Lockstep Release)** | 2–5 services ในโดเมนเดียวกันที่ปล่อยพร้อมกันเป็นชุด | **Golden Path 1** *(Multi-Artifact Variant)* | ปล่อยหลาย artifacts พร้อมกันเป็น Release Bundle เดียวภายใต้ `release/<x.y.z>` |
+| **3. Independent Multi-Service Monorepo** | หลาย microservices + `libs/*` ที่ปล่อยแยกอิสระ | **Golden Path 2** *(Specialized / Opt-In)* | แยก Paved Road เฉพาะพร้อม Service-Scoped Naming & Graph Guardrails ([06-monorepo-paved-road.md](06-monorepo-paved-road.md)) |
+
+### 3.1 Modular Monolith (1 repo = 1 deployable artifact) — Golden Path 1
+
+หลายทีมพัฒนาหลาย feature พร้อมกันใน repository เดียวแต่ deploy เป็น artifact เดียว จึงมีโอกาสเกิด **merge conflict** และ **release coupling** สูงเมื่อไม่มี Feature Flags แนวทางปรับใช้เพื่อลดความเสี่ยง:
+
 1. **Module-level `CODEOWNERS`:** แบ่ง ownership ตามโฟลเดอร์/โมดูล เพื่อให้ review และ SoD แยกตามโดเมนธุรกิจได้แม่นยำ
 2. **Scheduled Release Train:** กำหนดรอบตัด release คงที่ (เช่น ทุก 2 สัปดาห์) และแต่งตั้ง **Release Captain** (หมุนเวียนตามทีม) รับผิดชอบการรวบรวม Scope, จัดการ conflict และคุม Code Freeze
 3. **Nightly Integration Dry-Run:** ตั้ง CI job รายคืนเพื่อจำลอง merge `feature/*` ทั้งหมดที่เตรียมเข้ารอบถัดไปเข้ากับ `release/*` (disposable branch) เพื่อตรวจจับ conflict และ integration test failures ล่วงหน้าก่อนวันตัดรอบ
 4. **Revert vs Clean Re-cut Criteria:**
    - Drop 1 feature ที่แยกโมดูลชัดเจน → ใช้ **Atomic `git revert`**
    - Drop มากกว่า 2 features หรือเกิด conflict ซ้อนกันหลายชั้น → ทำ **Clean Re-cut** `release/x.y.z` จาก `main`
-5. **แยก Critical Path (ระยะยาว):** ทยอยแยก domain ที่ปล่อยบ่อยหรือมี risk profile ต่างกันออกเป็น microservice อิสระ เพื่อใช้ประโยชน์จาก standard หลักได้เต็มที่
+5. **แยก Critical Path (ระยะยาว):** ทยอยแยก domain ที่ปล่อยบ่อยหรือมี risk profile ต่างกันออกเป็น microservice อิสระ (หรือ Domain Monorepo) เพื่อใช้ประโยชน์จาก standard หลักได้เต็มที่
+
+### 3.2 Domain Monorepo — Lockstep Release (2–5 services ปล่อยพร้อมกัน) — Golden Path 1 (Multi-Artifact Variant)
+
+เหมาะกับ **Bounded Context เดียวกัน** ที่มีบริการย่อย 2–5 services ซึ่งมี tight coupling หรือแชร์ database schema และทีมธุรกิจต้องการ **ทดสอบ, อนุมัติ UAT/CAB และปล่อยพร้อมกันเป็นชุดเดียวเสมอ**:
+
+1. **Shared Release Branch & Tag:** ใช้ `release/<x.y.z>` เดียวร่วมกันทั้ง repo และออก tag เดียวกันคือ `vX.Y.Z-rc.N` (และ `vX.Y.Z` บน `main` หลัง Prod verify)
+2. **Release Bundle Manifest:** CI build immutable container images ของทุก service ในชุดนั้น (แต่ละ service ได้ digest `@sha256:...` ของตัวเอง) และสร้างไฟล์ **Release Bundle Manifest** ผูกทุก digest เข้าด้วยกันภายใต้ `vX.Y.Z-rc.N`
+3. **Atomic GitOps Promotion & Rollback:**
+   - การ promote จาก `SIT → UAT → Staging → Prod` ต้องอัปเดต digest ของทั้งชุดพร้อมกันใน **1 PR ของ GitOps Repo**
+   - หาก service ใด service หนึ่งในชุดมีปัญหาหลังขึ้น Prod ต้อง **Rollback ทั้งชุดพร้อมกัน** กลับสู่ Release Bundle Manifest ของ `N-1` (ห้ามปล่อยผสมเวอร์ชันโดยไม่ผ่านการทดสอบ)
+4. **ข้อจำกัดสำคัญ:** หากในอนาคตบาง service ในโดเมนนี้เริ่มต้องการ **แยกวงรอบ release อิสระ** จากกัน ให้แยกออกไปเป็น **Polyrepo** หรือขออนุมัติ ARB เข้าสู่ **Golden Path 2** แทน
+
+### 3.3 Independent Multi-Service Monorepo (หลาย microservices + `libs/*` ปล่อยแยกอิสระ) — Golden Path 2
+
+> **ไม่รวมอยู่ใน Golden Path 1** เพื่อคงความเรียบง่ายให้กับระบบส่วนใหญ่ขององค์กร
+
+หากองค์กรมี repository ที่มีหลาย microservices + `libs/*` ซึ่งต้อง **build, test, approve และ release แยกอิสระ** จะต้องผ่าน **ARB Approval Gate** และปฏิบัติตาม **4 กลไกบังคับเฉพาะ** (Service-Scoped Branching/Tagging, Path-Restriction PR Gate, Affected-Path `main`-Ancestry Sync Gate และ Shared Library Governance) ที่กำหนดไว้อย่างครบถ้วนใน:
+
+- **[06-monorepo-paved-road.md](06-monorepo-paved-road.md)** — Golden Path 2: Independent Multi-Service Monorepo (Paved Road)
 
 ---
 

@@ -101,7 +101,7 @@ flowchart TD
 | **Release N+2** (`1.6.0`) | **Contract** | Drop column `account_no` (เมื่อมั่นใจว่าไม่มี service/batch ใดใช้งานแล้ว) | ลบโค้ด fallback ของ `account_no` | จบวงจรอย่างสะอาด ไม่มี down-migration ที่เสี่ยงข้อมูลหาย |
 
 ### 4.3 มาตรฐานเพิ่มเติมสำหรับระบบการเงิน
-- **Migration Tool:** ใช้ versioned migration (Flyway / Liquibase) และรันแยกจาก application startup container (เช่น PreSync Hook Job ใน GitOps)
+- **Migration Tool:** ใช้ versioned migration (Flyway / Liquibase) และรันแยกจาก application startup container (เช่น PreSync Hook Job ใน GitOps) — ดูรายละเอียด **Branch Strategy, Naming, PreSync Job, DBA `update-sql` Review และการจัดการ DB Drift สำหรับ Liquibase** ใน [07-database-migration-liquibase.md](07-database-migration-liquibase.md)
 - **Idempotency & Outbox Pattern:** ทุกธุรกรรมที่มีการเขียนข้าม service ต้องมี idempotency key และรองรับการ retry/reconcile เมื่อเกิด rollback กลางคัน
 - **ห้ามใช้ Automated Down-Migration on Prod:** ใน Production ห้ามรันสคริปต์ `DROP` ย้อนกลับอัตโนมัติ เพราะอาจทำลายข้อมูลธุรกรรมที่เกิดขึ้นจริงระหว่างที่ `N` เปิดรับ traffic
 
