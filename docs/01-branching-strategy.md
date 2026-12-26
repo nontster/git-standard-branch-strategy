@@ -10,13 +10,16 @@
 
 ในบริบทที่ (1) พัฒนาหลาย feature พร้อมกัน, (2) ไม่ใช่ทุก feature จะถูก release และอาจถูก drop กลาง SIT/UAT, และ (3) ไม่มี Feature Flags โมเดลทั่วไปจะเกิดปัญหาเชิงโครงสร้างดังนี้:
 
-| เกณฑ์เปรียบเทียบ | Classic GitFlow (`develop` + `release/*`) | Trunk-Based (`main` + `release/*`) | **Production-Aligned `main` + Selective `release/*` (มาตรฐานนี้)** |
-| :--- | :--- | :--- | :--- |
-| ไม่ต้องใช้ Feature Flags | พอทำได้ แต่ต้อง cherry-pick/revert จาก `develop` | **เสี่ยงสูง** โค้ดที่ยังไม่พร้อมปนอยู่ใน `main` | **เหมาะสมที่สุด** เลือกเฉพาะ feature ที่พร้อมเข้า `release/*` |
-| ถอด feature กลาง SIT/UAT | ยุ่งยาก เสี่ยง conflict และโค้ดหลงเหลือใน `develop` | ต้อง `git revert` ทั้งบน `release/*` และ `main` | **สะอาดและปลอดภัย** revert หรือ re-cut แค่บน `release/*` |
-| `main` ตรงกับ Production เสมอ | ตรงเมื่อ merge หลังปล่อย แต่ `develop` สกปรกง่าย | ไม่ตรง (มี unreleased commits ปะปน) | **ตรง 100%** merge เข้า `main` หลัง Prod verified เท่านั้น |
-| รองรับ Concurrent Releases (N และ N+1) | ซับซ้อน ต้องคอย sync หลายทางกับ `develop` | ทำได้ยากหากไม่ใช้ Feature Flags | **รองรับชัดเจน** แตกหลาย `release/*` จาก `main` ได้อิสระ |
-| ต้นทุน Audit / Traceability | ปานกลาง-สูง | สูงเมื่อต้องพิสูจน์ว่าโค้ดใดถูกปิดอยู่ | **ชัดเจนสูงสุด** diff ระหว่าง `main` กับ `release/x.y.z` คือ scope ของ release ทั้งหมด |
+| เกณฑ์เปรียบเทียบ | Classic GitFlow (`develop` + `release/*`) | GitLab Flow (Environment Branches Variant: `main` → `pre-prod` → `prod`) | Trunk-Based (`main` + `release/*`) | **Production-Aligned `main` + Selective `release/*` (มาตรฐานนี้)** |
+| :--- | :--- | :--- | :--- | :--- |
+| ไม่ต้องใช้ Feature Flags | พอทำได้ แต่ต้อง cherry-pick/revert จาก `develop` | **เสี่ยงสูง** ทุกคน merge `feature/*` เข้า `main` แล้วไหลลง downstream พร้อมกัน คัดเลือกปล่อยเฉพาะบาง feature ได้ยากหากไม่มี Feature Flags | **เสี่ยงสูง** โค้ดที่ยังไม่พร้อมปนอยู่ใน `main` | **เหมาะสมที่สุด** เลือกเฉพาะ feature ที่พร้อมเข้า `release/*` |
+| ถอด feature กลาง SIT/UAT | ยุ่งยาก เสี่ยง conflict และโค้ดหลงเหลือใน `develop` | **ยากและเสี่ยง** เมื่อหลาย feature รวมอยู่ใน `main` แล้ว การถอดต้อง `git revert` บน `main` (ตามหลัก Upstream-First) และส่งต่อลง downstream branches | ต้อง `git revert` ทั้งบน `release/*` และ `main` | **สะอาดและปลอดภัย** revert หรือ re-cut แค่บน `release/*` |
+| `main` ตรงกับ Production เสมอ | ตรงเมื่อ merge หลังปล่อย แต่ `develop` สกปรกง่าย | **ไม่ตรง** `main` เป็น upstream integration branch (มัก deploy ลง env แรก) ส่วน `production` branch เป็นตัวแทน Prod | ไม่ตรง (มี unreleased commits ปะปน) | **ตรง 100%** merge เข้า `main` หลัง Prod verified เท่านั้น |
+| รองรับ Concurrent Releases (N และ N+1) | ซับซ้อน ต้องคอย sync หลายทางกับ `develop` | **ทำได้ยาก** 1 environment ผูกกับ 1 branch ถาวร แยกสายทดสอบ Release N และ N+1 ขนานกันได้ยาก | ทำได้ยากหากไม่ใช้ Feature Flags | **รองรับชัดเจน** แตกหลาย `release/*` จาก `main` ได้อิสระ |
+| **Build-Once, Promote-Many** *(ไม่ Rebuild ข้าม Env)* | ทำได้บน `release/*` แต่ต้องคุมไม่ให้ rebuild ซ้ำหลัง merge `release/* → main` | **เสี่ยงขัดแย้ง** หากผูก CI build กับการ merge ข้าม env branch ใน App Repo จะเกิด commit ใหม่และ rebuild แยก env (ต้องแยก promotion ไปใช้ digest/tag หรือ GitOps) | ทำได้เมื่อ build ครั้งเดียวจาก `main`/tag แล้ว promote ด้วย digest | **รองรับ 100%** build ครั้งเดียวบน `release/*` แล้ว promote `@sha256:...` ผ่าน GitOps Config Repo |
+| ต้นทุน Audit / Traceability | ปานกลาง-สูง | **ปานกลาง-สูง** แม้มีหลัก Upstream-First แต่เมื่อต้อง cherry-pick/revert หลาย feature โดยไม่มี Feature Flags ประวัติข้ามหลาย env branch จะซับซ้อนขึ้น | สูงเมื่อต้องพิสูจน์ว่าโค้ดใดถูกปิดอยู่ | **ชัดเจนสูงสุด** diff ระหว่าง `main` กับ `release/x.y.z` คือ scope ของ release ทั้งหมด |
+
+> **Environment Branches (App Repo) vs Environment Directories (GitOps Repo):** GitLab Flow รองรับทั้งแบบ release/tag-based และแบบ environment branches (`main → pre-production → production`) อย่างไรก็ตาม มาตรฐานนี้ไม่ใช้ environment branches ใน App Repo แต่ย้าย `envs/{dev,sit,uat,staging,prod}` ไปไว้ใน **GitOps Config Repo** เพื่อ promote ด้วย immutable digest (`image@sha256:...`) แทน (ดู [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md)) ทำให้ได้ความชัดเจนราย environment โดยไม่เกิด branch drift และไม่ทำลายกฎ **Build-Once, Promote-Many**
 
 ---
 
