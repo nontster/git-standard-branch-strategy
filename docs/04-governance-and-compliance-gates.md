@@ -28,6 +28,8 @@
 | Post-Deploy Finalize (`release/*` → `main`) | I | C | I | I | I | **A/R** | I | **A** |
 
 > **หลักการสำคัญของ SoD:** ผู้ที่เขียนโค้ด (Dev) ต้องไม่สามารถ (1) approve PR ของตนเอง, (2) แก้ไข pipeline security gate ได้เอง, (3) push artifact เข้า Prod Registry และ (4) อนุมัติหรือ deploy ขึ้น Staging / Production
+>
+> **ข้อบังคับสำหรับ Platform Bots & AI Agents:** บอทและ AI Agent ต้องทำงานภายใต้กรอบ **Draft / Advisory Only** ตาม SoD เดียวกัน — ห้าม approve PR, ห้าม merge เข้า `main` / `release/*` / `hotfix/*`, ห้ามแก้ไข gate config หรือ override compliance gate โดยเด็ดขาด (ดู [08-platform-automation-and-ai-guardrails.md](08-platform-automation-and-ai-guardrails.md))
 
 ---
 
@@ -57,6 +59,28 @@
 | **Image Signing** | Cosign (KMS / Sigstore Keyless) | CI Build & Promotion Gate | Valid cryptographic signature + provenance (SLSA attestation) |
 | **DAST / API Security** | OWASP ZAP / API Sec suite | SIT / Staging | **0** Critical/High findings ก่อนเข้า Prod |
 
+#### 2.3.1 CVE Exception & VEX-as-Code Policy (รองรับ Unfixable / False-Positive CVE)
+
+เพื่อป้องกัน build pipeline และ P1 Hotfix ติดค้างจากเกณฑ์ `0 Critical/High CVE` เมื่อ upstream library ยังไม่มี patch หรือเป็น false positive / unreachable code — **ห้ามปิด scanner หรือลด threshold เอง** ให้ใช้กระบวนการ waiver แบบตรวจสอบได้ดังนี้:
+
+```yaml
+# .security/cve-waivers.yaml (หรือแนบในรูป CycloneDX VEX)
+waivers:
+  - cve_id: CVE-2026-XXXXX
+    package: "org.example:legacy-lib@1.2.3"
+    status: no_upstream_fix          # not_affected | no_upstream_fix
+    justification: "Transitive dependency; vulnerable code path unreachable behind WAF."
+    compensating_control: "WAF rule #4021 active; internal network isolation."
+    ticket_id: SEC-2026-1184
+    approved_by: "@appsec-team"
+    expires_at: "2027-01-24"         # Critical <= 30 วัน, High <= 90 วัน
+```
+
+1. **Waiver / VEX-as-Code:** บันทึกข้อยกเว้นไว้ใน repo (`.security/cve-waivers.yaml` หรือ CycloneDX VEX) เพื่อให้ CI อ่านและตรวจสอบอัตโนมัติ แทนการกด ignore แบบไร้ร่องรอยใน UI
+2. **SoD via `CODEOWNERS`:** Dev สามารถเปิด PR ขอ waiver ได้ แต่ต้องให้ `@appsec-team` (และ Business Risk Owner สำหรับความเสี่ยงสูง) เป็นผู้อนุมัติเท่านั้น (Dev ห้าม approve waiver ของตัวเอง)
+3. **Mandatory TTL & Auto Re-Block:** ทุก waiver ต้องกำหนดวันหมดอายุชัดเจน (**Critical ≤ 30 วัน**, **High ≤ 90 วัน**) — เมื่อครบกำหนด CI จะกลับมา **BLOCK** อัตโนมัติหากยังไม่มีการแก้ไขหรือต่ออายุอนุมัติใหม่
+4. **P1 Emergency Temporary Waiver:** กรณี P1 Hotfix ติด unfixable CVE ให้ AppSec On-Call และ ECAB อนุมัติ Temporary Waiver (**TTL ≤ 7 วัน**) พร้อมระบุแผน remediation ไว้ใน Post-Implementation Review (PIR)
+
 ### 2.4 Kubernetes Admission Control (Policy Engine)
 ติดตั้ง **Kyverno** หรือ **OPA Gatekeeper** บนคลัสเตอร์ Staging และ Production เพื่อบังคับกฎในระดับ Runtime (Zero Trust Deployment):
 
@@ -76,6 +100,19 @@ git merge-base --is-ancestor origin/main HEAD || {
 }
 ```
 หากล้มเหลว ระบบจะบล็อกการ Promote ทันทีจนกว่าทีมจะ merge `main` ล่าสุดเข้า `release/<x.y.z>` และ re-test
+
+### 2.6 Automated Change Freeze Gate & Standard Change Path (รองรับ Change Freeze & รอบ CAB ช้า)
+
+1. **Automated Change Freeze Window Gate:** ฝังปฏิทิน Change Freeze (เช่น สิ้นเดือน, วันเงินเดือนออก, ปิดงบ, เทศกาล) ลงใน CD / Registry Promotion Gate เพื่อบล็อกการ promote ขึ้น Production โดยอัตโนมัติ
+   - ระหว่าง Freeze **ยังอนุญาต**ให้ build/test บน Non-Prod และรัน Scheduled Drift Check ตาม [01-branching-strategy.md](01-branching-strategy.md)
+   - การ override เพื่อขึ้น Production ในช่วง Freeze ทำได้เฉพาะเมื่อแนบ **Approved ECAB Ticket** และระบบจะบันทึกเหตุการณ์ override ลง Audit Log อัตโนมัติ
+2. **Standard Change Path (ลด Large-Batch Bottleneck จากรอบ CAB ช้า):** จำแนกประเภทการเปลี่ยนแปลงให้ชัดเจนเพื่อลดงานค้างรอรอบ CAB และลดขนาด release batch
+
+| ประเภทการเปลี่ยนแปลง (Change Type) | ตัวอย่างขอบเขต | การอนุมัติ (Change Gate) | Security / Review / Staging Gates |
+| :--- | :--- | :--- | :--- |
+| **Standard Change (Pre-Approved)** | Low-risk patch, non-breaking config update, dependency bump ที่มี automated regression ผ่านครบและอยู่ใน whitelist ของ CAB | ใช้ **Pre-Approved Template** + Release Manager verify *(ไม่ต้องรอรอบ CAB รายสัปดาห์)* | **บังคับครบ 100%** (4-eyes review, Security/SBOM/Signing, Staging verification, SoD) |
+| **Normal Change** | Feature release ปกติ, DB Expand/Contract migration, API change, หรือระบบที่กระทบธุรกรรมหลัก | **CAB Approval** ตามรอบปกติ + UAT Business Sign-off | **บังคับครบ 100%** |
+| **Emergency Change** | P1/P0 Hotfix หรือ override ช่วง Change Freeze | **ECAB Approval** + PIR/RCA ภายใน 24–48 ชม. | **บังคับครบ 100%** (ห้ามข้าม Security/Signing/Staging) |
 
 ---
 
@@ -99,6 +136,7 @@ git merge-base --is-ancestor origin/main HEAD || {
 1. **Release Identity & Scope:** `vX.Y.Z`, `vX.Y.Z-rc.N`/`hf.N`, Git Commit SHA, Diff ระหว่าง `vX.Y.(prev)` กับ `vX.Y.Z` และรายการ Ticket IDs ทั้งหมด (รวมถึง feature ที่ถูก drop กลางคันพร้อมผู้อนุมัติ)
 2. **Code Review & Approval Logs:** รายชื่อ Author, Peer Reviewers, Timestamp ของทุก PR ทั้งใน App Repo และ GitOps Repo (พิสูจน์ 4-eyes และ SoD)
 3. **Artifact Integrity & Supply Chain:** Exact `image@sha256:...`, Build Pipeline Run Log (immutable), SAST/SCA/Container Scan Reports, SBOM file (SPDX/CycloneDX), Cosign Signature และ Registry Promotion Log
-4. **Testing & Sign-off Records:** SIT/UAT/Staging Test Results ที่ผูกกับ **digest เดียวกัน**, Business Owner UAT Sign-off และ Security Exception (ถ้ามีพร้อมวันหมดอายุ)
+4. **Testing & Sign-off Records:** SIT/UAT/Staging Test Results ที่ผูกกับ **digest เดียวกัน**, Business Owner UAT Sign-off, **Targeted Regression Impact Assessment** (กรณีใช้ Tiered Verification) และ **Signed VEX / CVE Waiver files** (ถ้ามีพร้อมวันหมดอายุและ compensating control)
 5. **Change & Deployment Records:** CAB / ECAB Ticket ID & Approval timestamp, GitOps Prod PR diff, Deployment timestamp, Canary/Verification metrics และ Post-Deploy Finalization PR (`release/*` → `main`)
-6. **Exception & Incident Records (ถ้ามี):** บันทึกการขอข้าม SIT (พร้อม Dual Sign-off), บันทึก Rollback, หรือ P1 Hotfix PIR/RCA
+6. **Exception & Incident Records (ถ้ามี):** บันทึกการขอข้าม SIT (พร้อม Dual Sign-off), บันทึกการ **Override Change Freeze ด้วย ECAB Ticket**, บันทึก Rollback, หรือ P1 Hotfix PIR/RCA
+7. **AI Agent / Automation Audit Trail (ถ้ามีการใช้งาน):** Service Identity ของ bot/agent, Verification Evidence Summary, tool call logs, prompt/context hash และตัวตนของ Human Approver ที่ยืนยันผลลัพธ์ (ดู [08-platform-automation-and-ai-guardrails.md](08-platform-automation-and-ai-guardrails.md))

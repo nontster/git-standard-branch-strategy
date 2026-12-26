@@ -2,7 +2,7 @@
 
 [← กลับไปที่หน้าหลัก (README.md)](../README.md)
 
-มาตรฐานหลักถูกออกแบบโดยยึด **Containerized Backend / Microservices (One repo per service)** เป็นแกนกลาง เอกสารนี้กำหนดแนวทางปรับใช้และข้อยกเว้นที่ยังคงรักษาหลักการ **Production-Aligned `main`**, **Build-Once Promote-Many**, **SoD** และ **Auditability** สำหรับ Application รูปแบบอื่น รวมถึง Roadmap สู่การใช้ Feature Flags ในอนาคต
+มาตรฐานหลักถูกออกแบบโดยยึด **Containerized Backend / Microservices (One repo per service)** เป็นแกนกลาง เอกสารนี้กำหนดแนวทางปรับใช้และข้อยกเว้นที่ยังคงรักษาหลักการ **Production-Aligned `main`**, **Build-Once Promote-Many**, **SoD** และ **Auditability** สำหรับ Application รูปแบบอื่น รวมถึง **Non-Container / Hybrid Runtime**, **Outsource & Vendor Intake** และ Roadmap สู่การใช้ Feature Flags ในอนาคต
 
 ---
 
@@ -84,7 +84,41 @@
 
 ---
 
-## 4. Evolution Path: Roadmap สู่ Feature Flags ในอนาคต
+## 4. Non-Container / Hybrid Runtime Artifacts (VM, Batch, API Gateway)
+
+### ข้อจำกัดเฉพาะ
+- ระบบจำนวนมากในองค์กรไม่ได้รันบน Kubernetes / Container ทั้งหมด เช่น **VM-based Apps** (`.jar`, `.war`, RPM, IIS), **Batch Scheduler Jobs** (เช่น Control-M, Autosys) และ **API Gateway Config** (เช่น Kong, Apigee, DataPower) ซึ่งไม่สามารถใช้ container digest (`@sha256:...`) หรือ ArgoCD โดยตรงได้
+
+### แนวทางปรับใช้ (คงหลัก Build-Once, Promote-Many & SoD)
+1. **Immutable Versioned Package Bundle:** Build เพียงครั้งเดียวจาก `release/<x.y.z>` เป็น versioned archive/package (เช่น `.tar.gz`, `.zip`, `.jar`, `.rpm`) พร้อมสร้าง **SHA-256 Checksum Manifest**, **SBOM (SPDX/CycloneDX)** และ **Cryptographic Signature (Cosign/GPG)** เก็บใน Non-Prod Artifact Registry (เช่น Nexus / Artifactory)
+2. **Registry Isolation & Checksum Promotion Gate:** ใช้ Promotion Gate คัดลอก **exact binary/bundle เดิม** จาก Non-Prod Repository → Prod Repository หลังตรวจสอบ SHA-256, Signature, SCA/CVE, ผลทดสอบ UAT และ CAB CR ครบถ้วน (**ห้าม compile หรือ repackage ใหม่ข้าม environment**)
+3. **Externalized Config & Checksum-Pinned Deployment:** แยก configuration ราย environment ไว้ใน Config Repo (GitOps/IaC) และให้ CD tool (เช่น Ansible, Terraform, Runner Agent) ดึง artifact ตาม `ARTIFACT_URL` + `SHA256` พร้อม **verify checksum บน target host** ก่อน start/reload service
+4. **Artifact-First Rollback บน Hybrid Runtime:** เก็บ artifact เวอร์ชัน `N-1` (และโครงสร้าง symlink หรือ blue-green directory slot) ไว้บน target host / Prod Registry เพื่อให้สลับกลับไปยัง checksum เดิมได้ทันทีโดยไม่ต้อง rebuild
+
+---
+
+## 5. Outsource & Third-Party Vendor Intake (Code & Binary Boundary)
+
+### ข้อจำกัดเฉพาะ
+- หลายองค์กรใช้ทีม **Outsource หลายเจ้า** หรือรับระบบจาก **Vendor** ซึ่งมีข้อจำกัดด้าน **IP & Access Boundary** (ห้ามเห็นโค้ดข้ามโปรเจกต์ ห้ามเข้าถึง internal network หรือ Production logs) และบางกรณีส่งมอบเฉพาะ **Binary / Container Image** โดยไม่มี source code ทำให้ใช้ SAST/Unit Test ตามขั้นตอนปกติไม่ได้
+
+### 5.1 กรณี Outsource ส่งมอบ Source Code (Source-Delivered)
+1. **Strict Repo Boundary:** แยก repository ตามขอบเขต Vendor/โครงการ — **ห้ามนำ Vendor ภายนอกเข้า Shared Monorepo** ที่มีโค้ดของทีมอื่นหรือระบบสำคัญอื่น
+2. **Restricted Branch & Approval Rights (SoD):** ให้สิทธิ์ push เฉพาะ `feature/*` และ `bugfix/*` — **ห้าม approve หรือ merge เข้า `release/*` และ `main`** (ต้องผ่าน 4-eyes review โดย Internal Tech Lead และผ่าน `CODEOWNERS` ขององค์กรเท่านั้น)
+3. **Mandatory Internal Rebuild on Isolated CI Runner:** ใช้ CI runner ที่แยก network ขององค์กร build, run tests, security scan, generate SBOM และ sign artifact เองทั้งหมด (**ไม่เชื่อถือ build artifact หรือผล scan ที่ส่งมาจากฝั่ง Vendor**)
+4. **Controlled P1 Troubleshooting:** ห้ามเปิดสิทธิ์ Production log/DB ให้ Vendor เข้าตรง; หากต้องช่วยวิเคราะห์ P1 Incident ให้แชร์ผ่าน masked/sanitized log extract หรือ supervised session ที่มี audit record
+
+### 5.2 กรณี Vendor ส่งมอบเฉพาะ Binary / Container Image (Black-Box Intake)
+1. **Dedicated Quarantine / Vendor Intake Pipeline:** รับไฟล์ `.jar`/`.war`/archive หรือ container image เข้าสู่ staging/quarantine zone เท่านั้น (ห้าม push เข้า `nonprod-registry` หรือ `prod-registry` โดยตรง)
+2. **Automated Intake Verification Gates:**
+   - **Malware & Integrity Check:** สแกนมัลแวร์ และตรวจสอบ **Vendor Signature / SHA-256 Checksum** เทียบกับ release note อย่างเป็นทางการ
+   - **Binary SCA / CVE / Container Scan & SBOM Extraction:** สแกนช่องโหว่ระดับ binary/image layer และสกัด SBOM (เช่น Syft / Trivy) พร้อมตรวจ License Compliance
+   - **CVE Exception Governance:** หากพบ CVE ที่ Vendor ยังไม่ออก patch ต้องเข้าสู่กระบวนการ **VEX-as-Code / Waiver** ตาม [04-governance-and-compliance-gates.md](04-governance-and-compliance-gates.md)
+3. **Internal KMS Re-Sign & Normal Promotion Flow:** เมื่อผ่าน Intake Gate แล้ว ให้ pipeline **Re-sign ด้วย Internal KMS Key** แล้วนำเข้า `nonprod-registry` แบบ immutable (`@sha256:...`) เพื่อเดินเข้าสู่ `SIT → UAT → Staging → Prod` และ Registry Promotion Gate ตามมาตรฐานหลัก
+
+---
+
+## 6. Evolution Path: Roadmap สู่ Feature Flags ในอนาคต
 
 โมเดล **Production-Aligned `main` + Selective Release Branch** ถูกออกแบบมาให้ปลอดภัยสูงสุดในวันที่ **ยังไม่มี Feature Flags** อย่างไรก็ตาม ในอนาคตเมื่อองค์กรพร้อมลงทุนใน **Enterprise Feature Flag Platform** สามารถยกระดับสู่ **Trunk-Based Development (TBD)** ที่รวดเร็วขึ้นได้โดย **ไม่ทำลาย Compliance Controls**:
 

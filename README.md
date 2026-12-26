@@ -32,10 +32,15 @@
 | **Modular Monolith** | 1 repo = 1 deployable artifact | **Golden Path 1** *(Standard)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
 | **Domain Monorepo (Lockstep Release)** | 2–5 services ในโดเมนเดียวกัน ปล่อยพร้อมกันเป็นชุดเดียว | **Golden Path 1** *(Multi-Artifact Variant)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
 | **Independent Multi-Service Monorepo** | หลาย microservices + `libs/*` ปล่อยแยกอิสระ | **Golden Path 2** *(Specialized)* | **Opt-In (ต้องผ่าน ARB Gate)** | [06-monorepo-paved-road.md](docs/06-monorepo-paved-road.md) |
+| **Coupled Multi-Repo (Distributed Monolith)** | 3–10 repos ต้องปล่อยร่วมกันเป็นชุดเดียว | **Golden Path 1** *(Cross-Repo Release Manifest)* | Default | [02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md) |
+| **Non-Container / Hybrid Runtime (VM, Batch, API Gateway)** | Immutable versioned package bundle + SHA-256 | **Golden Path 1** *(Immutable Package Bundle Variant)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
+| **Outsource / Vendor-Delivered (Source / Binary)** | Isolated rebuild หรือ quarantine intake & re-sign | **Golden Path 1** *(Vendor Intake & Re-Sign Variant)* | Default | [05-application-adaptations.md](docs/05-application-adaptations.md) |
 
 ---
 
 ## 3. สรุปข้อจำกัดและแนวทางออกแบบ (Constraints & Architectural Solutions)
+
+### 3.1 ข้อจำกัดหลักเชิงสถาปัตยกรรม (Core Constraints)
 
 | ข้อจำกัดทางธุรกิจ/เทคนิค | แนวทางแก้ปัญหาเชิงสถาปัตยกรรม | อ้างอิง |
 | :--- | :--- | :--- |
@@ -45,6 +50,19 @@
 | **Build-Once, Promote-Many** ข้าม SIT → UAT → Staging → Prod | ใช้ **GitOps-first + Immutable Digest Promotion (`image@sha256:...`)** แยก App Repo กับ Config Repo และแยก Non-Prod/Prod Registry พร้อม Promotion Gate | [02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md) |
 | ต้อง rollback ได้เร็วและปลอดภัยเมื่อ Prod deployment พัง | **Artifact-First Rollback** (Traffic shift-back + GitOps revert สู่ digest เดิม) ร่วมกับ **Expand-and-Contract DB/API Policy** | [03-rollback-and-incident-recovery.md](docs/03-rollback-and-incident-recovery.md) |
 | ต้องผ่านการกำกับดูแลระดับธนาคาร (Full SoD & Auditability) | บังคับ 4-eyes Review, Ticket Traceability, SAST/SCA/SBOM/Cosign Signing, Admission Control, UAT Sign-off และ CAB/ECAB | [04-governance-and-compliance-gates.md](docs/04-governance-and-compliance-gates.md) |
+
+### 3.2 ข้อจำกัดเชิงปฏิบัติการด้าน Dev Workflow, Branching & CI/CD (Operational Constraints)
+
+| ข้อจำกัดเชิงปฏิบัติการที่พบบ่อย | แนวทางแก้ปัญหาเชิงสถาปัตยกรรม | อ้างอิง |
+| :--- | :--- | :--- |
+| **SIT / UAT มีชุดเดียว** (Environment Contention / แย่งคิว) | บังคับ **Environment Lock & Slot Reservation**, Serialized Release Queue, Service Virtualization ใน DEV และกติกา P1 Slot Preemption | [01-branching-strategy.md](docs/01-branching-strategy.md) |
+| **Coupled Multi-Repo Release** (Distributed Monolith 3–10 repos) | ใช้ **Cross-Repo Release Manifest**, Consumer-Driven Contract Test, Ordered Deploy Waves / Reverse-Order Rollback และ Parent CR เดียว | [02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md) |
+| **Manual / Slow QA Regression** ช้ากว่ารอบ `rc.(N+1)` Re-promotion | ใช้ **Defect Batching Window** + **Tiered Verification** (Automated SIT Suite 100% + Targeted Manual Regression พร้อม Dual Sign-off) | [02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md) |
+| **Change Freeze & รอบ CAB ช้า** (เกิด Branch Drift / Large Batch) | รัน **Scheduled CI Drift/Conflict Check**, บังคับ **Automated Freeze Window Gate** (override เฉพาะ ECAB) และเปิดช่อง **Standard Change** (Pre-Approved) | [01-branching-strategy.md](docs/01-branching-strategy.md), [04-governance-and-compliance-gates.md](docs/04-governance-and-compliance-gates.md) |
+| **Unfixable / False-Positive CVE** บล็อก CI/CD และ P1 Hotfix | ใช้ **CVE Exception / VEX-as-Code** (`.security/cve-waivers.yaml`), AppSec `CODEOWNERS` approval, Mandatory TTL และ P1 Temporary Waiver | [04-governance-and-compliance-gates.md](docs/04-governance-and-compliance-gates.md) |
+| **Non-Container / Hybrid Runtime** (VM, Batch, API Gateway) | ขยาย Build-Once สู่ **Immutable Versioned Package Bundle** + SHA-256 Checksum Manifest, SBOM, Signing และ Checksum-Pinned Rollback | [05-application-adaptations.md](docs/05-application-adaptations.md) |
+| **Outsource / Vendor Code & Binary Boundary** | แยก Repo boundary + Internal Rebuild สำหรับ Source-Delivered และ **Quarantine Intake Pipeline** (Malware/SCA/SBOM + Internal KMS Re-sign) สำหรับ Binary | [05-application-adaptations.md](docs/05-application-adaptations.md) |
+| **ลืม Merge `release/* → main` หลัง Bake หรือแตก Branch จาก `main` เก่า** (Prod-to-`main` State Drift) | ใช้ **Deterministic Platform Automation** (Auto-Draft PR, Bake Timer, Prod-vs-`main` Lock, `prod-live` ref, Stale-Base CI) เสริมด้วย **AI Agent ภายใต้ SoD Guardrails** (Advisory/Draft Only) | [08-platform-automation-and-ai-guardrails.md](docs/08-platform-automation-and-ai-guardrails.md) |
 
 ---
 
@@ -138,10 +156,11 @@ flowchart LR
 
 ## 6. สารบัญเอกสาร (Documentation Index)
 
-1. **[01-branching-strategy.md](docs/01-branching-strategy.md)** — โครงสร้าง Branch, การเปรียบเทียบโมเดล, Selective Release Composition, การถอด Feature กลางคัน, Concurrent Releases และ Post-Deploy Finalization
-2. **[02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md)** — กติกา Build-Once Promote-Many, Versioning/Tagging, GitOps Two-Repo Architecture, Registry Isolation, End-to-End Promotion Sequence, Bugfix Re-promotion และ Push-based Alternative
+1. **[01-branching-strategy.md](docs/01-branching-strategy.md)** — โครงสร้าง Branch, การเปรียบเทียบโมเดล, Selective Release Composition, การถอด Feature กลางคัน, Concurrent Releases, Single-Slot SIT/UAT Queue, การควบคุม Branch Drift ช่วง Change Freeze และ Post-Deploy Finalization
+2. **[02-release-and-artifact-promotion.md](docs/02-release-and-artifact-promotion.md)** — กติกา Build-Once Promote-Many, Versioning/Tagging, GitOps Two-Repo Architecture, Registry Isolation, End-to-End Promotion Sequence, Bugfix Re-promotion / Defect Batching & Tiered Verification, Coupled Multi-Repo Release Manifest และ Push-based Alternative
 3. **[03-rollback-and-incident-recovery.md](docs/03-rollback-and-incident-recovery.md)** — Progressive Delivery, Decision Matrix (Rollback vs Roll-Forward), Artifact-First Rollback Playbook, Expand-and-Contract DB/API Standard และ P1 Emergency Hotfix Workflow
-4. **[04-governance-and-compliance-gates.md](docs/04-governance-and-compliance-gates.md)** — SoD RACI Matrix, Compliance-as-Code Enforcement (Branch Protection, Security/SBOM/Signing, Kyverno/OPA Admission Control, `main`-ancestry Gate), Gate Checklists และ Audit Evidence Package
-5. **[05-application-adaptations.md](docs/05-application-adaptations.md)** — แนวทางปรับใช้สำหรับ Web Frontend (SPA/SSR), Mobile Apps (iOS/Android), การจำแนก Monolith/Monorepo 3 รูปแบบ (Modular Monolith, Domain Monorepo Lockstep Release, และจุดส่งต่อสู่ Golden Path 2) พร้อม Roadmap สู่ Feature Flags
+4. **[04-governance-and-compliance-gates.md](docs/04-governance-and-compliance-gates.md)** — SoD RACI Matrix, Compliance-as-Code Enforcement (Branch Protection, Security/SBOM/Signing, CVE Waiver/VEX-as-Code, Kyverno/OPA Admission Control, `main`-ancestry Gate, Automated Change Freeze Gate & Standard Change), Gate Checklists และ Audit Evidence Package
+5. **[05-application-adaptations.md](docs/05-application-adaptations.md)** — แนวทางปรับใช้สำหรับ Web Frontend (SPA/SSR), Mobile Apps (iOS/Android), การจำแนก Monolith/Monorepo 3 รูปแบบ, Non-Container/Hybrid Runtime (VM/Batch/Gateway), Outsource & Vendor Intake (Source/Binary) และ Roadmap สู่ Feature Flags
 6. **[06-monorepo-paved-road.md](docs/06-monorepo-paved-road.md)** — **Golden Path 2 (Specialized / Opt-In Paved Road)** สำหรับ Independent Multi-Service Monorepo (ARB Entry Criteria, Service-Scoped Naming, Path-Restriction Gate, Affected-Path `main`-Ancestry Gate และ Shared Library Governance)
 7. **[07-database-migration-liquibase.md](docs/07-database-migration-liquibase.md)** — **Database Migration & Liquibase Branching Standard** (DB-per-Service vs Shared Core DB, Timestamp/Ticket Naming, Immutable Changesets, Build-Once Migration Image & PreSync Job, การจัดการ SIT/UAT DB Drift และ `update-sql` / DBA / CAB Gates)
+8. **[08-platform-automation-and-ai-guardrails.md](docs/08-platform-automation-and-ai-guardrails.md)** — **Platform Automation & AI-Agent Guardrails** (ป้องกันลืม Finalize เข้า `main` และ Stale-Base Branching ด้วย Auto-Draft PR, Bake Timer, `prod-live` Ref, Reconciliation Lock, บทบาท AI Agent 3 ด้าน, Strict SoD/Security Guardrails และ Phased Adoption Roadmap)

@@ -150,9 +150,52 @@ sequenceDiagram
 
 > **ข้อห้ามเด็ดขาด:** ไม่มีข้อยกเว้นใดๆ ให้ข้าม **Automated Security/SBOM/Signing Gates** หรือ **Staging Verification** ก่อนขึ้น Production
 
+### 5.1 แนวทางรองรับข้อจำกัด Manual / Slow QA Regression (Defect Batching & Tiered Verification)
+
+เมื่อองค์กรยังพึ่งพา Manual Regression ที่ใช้เวลา 3–5 วันต่อรอบ การตัด RC ใหม่และบังคับวน SIT ใหม่ทุก 1 bugfix จะทำให้ release ติดคอขวดและสร้างแรงกดดันให้ทีมขอ bypass gate จึงกำหนดแนวทางควบคุมดังนี้:
+
+1. **Defect Batching Window (Stabilization Cut):** รวบ non-blocker `bugfix/*` ที่ผ่าน triage ของ QA Lead และ Release Manager เป็นรอบ (เช่น วันละ 1 รอบหรือตาม milestone ที่กำหนด) ก่อนตัด `vX.Y.Z-rc.(N+1)` ครั้งเดียว ลดจำนวนรอบ rebuild/re-promote ที่ไม่จำเป็น
+2. **Tiered Verification (Automated SIT Gate + Risk-Based Regression):** แยก **Automated Smoke + Contract + Critical Path Suite** (บังคับรันอัตโนมัติครบ 100% ทุก RC บน SIT) ออกจาก **Full Manual Regression** — หาก defect ถูกจำกัดขอบเขตชัดเจนและไม่กระทบ core financial flow/DB schema/shared library ให้รัน **Automated Suite 100% + Targeted Manual Regression** ตาม Impact Analysis โดยแนบ Test Scope และผลทดสอบเป็น Audit Evidence
+3. **No Silent Gate Bypass:** ห้ามข้าม Automated Security/SBOM/Signing Gates หรือ Staging Smoke; ทุกการลดขอบเขต Manual Regression ต้องบันทึก **(1) Impact Assessment** และ **(2) Dual Sign-off (QA Lead & Release Manager)** ลงใน Change Ticket อย่างชัดเจน
+
 ---
 
-## 6. แนวทางเทียบเคียงสำหรับ Push-Based CI/CD (Transition / Legacy Alternative)
+## 6. Coupled Multi-Repo Release Orchestration (Distributed Monolith)
+
+ในกรณีที่องค์กรแยก repository เป็น Polyrepo แต่ 1 business feature ยังต้องปล่อยพร้อมกัน **3–10 repositories** (เช่น `backend`, `bff`, `web`, `gateway`, `batch`) ให้ใช้ **Cross-Repo Release Manifest** ใน GitOps/Release Orchestration Repo เพื่อคุมการ promote และ rollback แบบประสานกัน:
+
+```yaml
+release_train_id: rel-2026-12-pay-1042
+change_ticket: CHG-44102
+uat_signoff_ref: UAT-2026-12-088
+components:
+  - repo: payment-core-svc
+    artifact_ref: prod-registry.internal/payment-core-svc@sha256:<core-digest>
+    deploy_wave: 1
+    rollback_wave: 3
+  - repo: payment-bff
+    artifact_ref: prod-registry.internal/payment-bff@sha256:<bff-digest>
+    deploy_wave: 2
+    rollback_wave: 2
+  - repo: payment-gateway-config
+    artifact_ref: prod-registry.internal/payment-gateway-config@sha256:<gw-digest>
+    deploy_wave: 2
+    rollback_wave: 2
+  - repo: retail-web-spa
+    artifact_ref: prod-registry.internal/retail-web-spa@sha256:<web-digest>
+    deploy_wave: 3
+    rollback_wave: 1
+```
+
+**กติกาบังคับ 4 ข้อสำหรับ Coupled Multi-Repo Releases:**
+1. **Contract Testing & Decouple-First:** บังคับใช้ Consumer-Driven Contract Test (เช่น OpenAPI / Protobuf / Pact) ใน CI ร่วมกับ Expand-and-Contract เพื่อลดจำนวน coupled release ให้เหลือน้อยที่สุด (ปล่อยแยกกันได้ก่อนเป็นทางเลือกแรก)
+2. **Atomic Cross-Repo Release Manifest:** เมื่อจำเป็นต้องปล่อยร่วมกัน ให้ promote `SIT → UAT → Staging → Prod` จาก **Release Manifest ชุดเดียวกัน** ที่ pin immutable `@sha256:...` ของทุก component — ห้าม promote แยกบาง repo ออกไปก่อนโดยไม่ผ่านการทดสอบร่วมกัน
+3. **Ordered Deploy Waves & Reverse-Order Rollback:** กำหนดลำดับ deploy ชัดเจนใน CD (เช่น `Wave 1`: DB/Core Backend → `Wave 2`: BFF/Gateway → `Wave 3`: Frontend) และกำหนดลำดับ rollback ย้อนกลับ (`rollback_wave` แบบ Reverse Wave หรือ Atomic Bundle Revert) เพื่อป้องกัน version mismatch ระหว่าง rollback กลางคัน
+4. **Single Parent Change / UAT Traceability:** ผูกทุก repo ภายใต้ Parent Change Ticket (`CHG-...`) และ UAT Sign-off เดียวกัน เพื่อรักษาความชัดเจนด้าน Audit และป้องกัน Partial Release บน Production
+
+---
+
+## 7. แนวทางเทียบเคียงสำหรับ Push-Based CI/CD (Transition / Legacy Alternative)
 
 สำหรับทีมที่ยังไม่พร้อมใช้ GitOps Controller (เช่น ArgoCD/Flux) และยังใช้ Jenkins, GitLab CI, หรือ GitHub Actions แบบ Push-based ให้บังคับใช้กฎเทียบเคียงต่อไปนี้เพื่อคงระดับความปลอดภัยและ Build-Once ไว้เท่าเทียมกัน:
 

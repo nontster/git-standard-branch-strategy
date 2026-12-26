@@ -157,6 +157,22 @@ git checkout -b release/1.4.0-recut-1
    เปิด PR เข้า `release/1.5.0` → ผ่าน code review → CI build RC ใหม่ (เช่น `v1.5.0-rc.3`) → re-verify ตามระดับความเสี่ยง
 3. การบังคับนี้ป้องกันปัญหา **"Regression Ghost"** (hotfix ที่แก้บน Prod หายไปเมื่อปล่อย release ถัดไป)
 
+### 6.3 กรณีข้อจำกัด Environment มีชุดเดียว (Single-Slot SIT/UAT Contention & Release Queue)
+
+หากองค์กรมี **SIT หรือ UAT เพียง 1 ชุด** (เช่น เชื่อมต่อ Core Banking, Mainframe หรือ Payment Switch ที่มีปลายทางเดียว) และไม่สามารถจัดทำ multi-slot (`sit-r1`, `sit-r2`) ตามหัวข้อ 6.1 ได้จริง ให้บังคับใช้ 4 กลไกต่อไปนี้เพื่อป้องกันการแย่งคิวและ deploy ทับกัน:
+
+1. **Environment Lock & Slot Reservation ใน CI/CD:** ผูก active release lock (เช่น `env-lock.yaml` ใน GitOps Repo หรือ Protected Environment Lock) ให้ CD pipeline ปฏิเสธการ deploy `release/*` อื่นทับซ้อนโดยอัตโนมัติ จนกว่า Release Manager จะปลดล็อคและส่งมอบ slot
+2. **Serialized Release Queue / Release Train:** `release/1.5.0` ยังสามารถพัฒนา รวม `feature/*` และ build RC ใน CI ได้อิสระ แต่ต้องเข้าคิวรอ `release/1.4.0` ออกจาก SIT/UAT ก่อน หรือรวบเข้ารอบ **Scheduled Release Train** เดียวกัน
+3. **Off-load ไปยัง DEV ด้วย Ephemeral Env + Service Virtualization:** ใช้ Contract Test และ Mock/Stub แทนระบบปลายทางจริงใน DEV เพื่อดัก defect ตั้งแต่ต้นน้ำ ลดจำนวนรอบและระยะเวลาครองคิว SIT
+4. **Emergency Slot Preemption (P1 Hotfix):** กรณีมี P1 Hotfix จำเป็นต้องใช้ environment เร่งด่วน ให้ pause คิวปัจจุบัน แจ้งทีมที่ครอง slot และบันทึกเหตุผล/เวลาคืน slot ลงใน Incident หรือ ECAB Ticket **ห้าม force-deploy ทับโดยไม่แจ้งเตือน**
+
+### 6.4 การควบคุม Branch Drift ช่วง Change Freeze และรอรอบ CAB
+
+เมื่อองค์กรติด **Change Freeze** (เช่น สิ้นเดือน, วันเงินเดือนออก, ปิดงบ, เทศกาล) หรือรอบ **CAB** นาน ทำให้ `feature/*` และ `release/*` ค้างยาวและเกิด merge conflict หนักเมื่อมี `hotfix/*` เข้า `main` จึงต้องควบคุมจากฝั่ง branching/CI ดังนี้:
+
+1. **Scheduled CI Drift & Conflict Check (รายวัน/รายคืน):** ตั้ง CI job จำลอง dry-run merge ระหว่าง `origin/main` ล่าสุดกับ active `release/*` และ open `feature/*` PR ทุกวัน เพื่อแจ้งเตือน conflict และ file overlap ล่วงหน้าก่อนปลด Freeze
+2. **Pre-Unlock Sync & Re-Verify:** ระหว่าง Freeze ยังอนุญาตให้ sync `main` ล่าสุดเข้า `release/*` และรันทดสอบใน Non-Prod ล่วงหน้าได้ เพื่อให้พร้อม promote ทันทีเมื่อเปิด window (ดูนโยบาย **Automated Change Freeze Gate & Standard Change Path** ใน [04-governance-and-compliance-gates.md](04-governance-and-compliance-gates.md))
+
 ---
 
 ## 7. Post-Deployment Finalization (หลัง Production สำเร็จ)
@@ -169,3 +185,5 @@ git checkout -b release/1.4.0-recut-1
 4. CI/CD สร้าง **Signed Annotated Git Tag** `vX.Y.Z` บน merge commit นั้นของ `main` และบันทึก mapping ระหว่าง `vX.Y.Z` ↔ `vX.Y.Z-rc.N` ↔ `image@sha256:...`
 5. ล็อค branch `release/x.y.z` เป็น read-only (หรือ archive/delete ตาม retention policy ขององค์กร โดยยังมี tag `vX.Y.Z` คงอยู่ถาวร)
 6. แจ้งทีมที่มี active `release/*` อื่นๆ (เช่น `release/1.5.0`) ให้ดำเนินการ `main`-ancestry sync ทันที
+
+> **การป้องกันการลืม Finalize และการแตก Branch จาก `main` เก่า:** ใช้กลไก **Platform Automation** (`prod-live` ref, Auto-Draft PR + Bake Timer, Prod-vs-`main` Reconciliation Lock, Stale-Base CI) เสริมด้วย **AI Agent Assistants** ภายใต้กรอบ Strict SoD ตามที่กำหนดใน [08-platform-automation-and-ai-guardrails.md](08-platform-automation-and-ai-guardrails.md)
