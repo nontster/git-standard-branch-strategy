@@ -177,6 +177,7 @@ spec:
 - ให้ CI / Staging รัน **`liquibase update-sql`** เพื่อสร้าง **Exact SQL Execution Plan** และแนบเป็นหลักฐานใน **Change Ticket (CR)** สำหรับให้ **DBA ทำ 4-eyes Review** และ **CAB Audit** ก่อนอนุมัติขึ้น Production
 - **Production Rollback Policy:** **ห้ามรัน `liquibase rollback` อัตโนมัติบน Production** เนื่องจากเสี่ยงทำลายข้อมูลธุรกรรมที่เกิดขึ้นหลังเปิดรับ traffic ให้ยึด **Expand-and-Contract** ([03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md)) เพื่อ Rollback เฉพาะ App Image กลับ `N-1` อย่างปลอดภัย
   - อนุญาตให้ใช้ `liquibase rollback` เฉพาะ **(1) ทดสอบใน Non-Prod/DEV** หรือ **(2) กรณี pre-traffic failure ตาม Runbook ที่มี DBA อนุมัติเท่านั้น**
+- **Post-Bake Rollback Continuity:** หากต้อง rollback หลัง merge `release/*` เข้า `main` แล้ว (`git revert -m 1`) ให้ **revert เฉพาะ Application Code และคงไฟล์ Expand changesets (`db/changelog/`) ไว้บน `main`** เพื่อไม่ให้ประวัติ `main` ขัดกับแถวใน `DATABASECHANGELOG` และ schema จริงบน Production (ดู **Post-Bake Rollback Playbook** ใน [03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md))
 
 ### 5.3 End-to-End Liquibase Release & Audit Sequence
 
