@@ -1,8 +1,8 @@
-# 09 — Glossary (อภิธานศัพท์และคำย่อมาตรฐาน)
+# 10 — Glossary (อภิธานศัพท์และคำย่อมาตรฐาน)
 
 [← กลับไปที่หน้าหลัก (README.md)](../README.md)
 
-เอกสารนี้รวบรวมคำศัพท์เฉพาะ ตัวย่อ รูปแบบสถาปัตยกรรม และกลไกควบคุมทั้งหมดที่ใช้งานในชุดเอกสารมาตรฐาน (`README.md` และ `01`–`08`) โดยแบ่งออกเป็น **8 หมวดหมู่** เพื่อใช้อ้างอิงร่วมกันระหว่างทีม Dev, QA, Release Management, SRE, Platform, AppSec และ Audit
+เอกสารนี้รวบรวมคำศัพท์เฉพาะ ตัวย่อ รูปแบบสถาปัตยกรรม และกลไกควบคุมทั้งหมดที่ใช้งานในชุดเอกสารมาตรฐาน (`README.md` และ `01`–`09`) โดยแบ่งออกเป็น **8 หมวดหมู่** เพื่อใช้อ้างอิงร่วมกันระหว่างทีม Dev, QA, Release Management, SRE, Platform, AppSec และ Audit
 
 ### สารบัญหมวดหมู่
 1. [Git, Branching & Release Models](#1-git-branching--release-models)
@@ -53,12 +53,15 @@
 | **Immutable Digest (`@sha256:...`) / SHA-256** | Immutable Image Digest / SHA-256 Checksum | ค่าแฮชอ้างอิงเนื้อหาจริงของ container image หรือ package bundle แบบเปลี่ยนไม่ได้ ป้องกันการใช้ mutable tag เช่น `:latest` หรือ `:uat` | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md), [05-application-adaptations.md](05-application-adaptations.md) |
 | **RC / HF** | Release Candidate (`vX.Y.Z-rc.N`) / Hotfix (`vX.Y.Z-hf.N`) | เลขเวอร์ชันสำหรับ artifact ที่กำลังทดสอบตามรอบปกติ (`rc.N`) และ artifact แก้เหตุฉุกเฉิน P1 (`hf.N`) | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md) |
 | **`SUPERSEDED` / `ROLLED_BACK` / `BLOCKED`** | Artifact Quarantine Statuses | สถานะ metadata ใน Registry ที่ mark กับ RC รุ่นเก่าที่ถูกแทนที่หรือถูก rollback แล้ว เพื่อป้องกันการเผลอนำกลับมา deploy ซ้ำ | [01-branching-strategy.md](01-branching-strategy.md), [03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md) |
-| **GitOps & Two-Repo Architecture** | GitOps & Two-Repository Architecture | การแยก App Repo (Source Code, Dev เป็น Owner) ออกจาก GitOps Config Repo (Deployment Manifests, Ops/RM เป็น Owner) โดยให้ GitOps Controller (ArgoCD/Flux) sync cluster อัตโนมัติ | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md) |
+| **GitOps & Two-Repo Architecture** | GitOps & Two-Repository Architecture | การแยก App Repo (Source Code, Dev เป็น Owner) ออกจาก GitOps Config Repo (Deployment Manifests, Ops/RM เป็น Owner) โดยให้ GitOps Controller (ArgoCD/Flux) sync cluster อัตโนมัติ | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md), [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md) |
 | **Registry Isolation & Promotion Gate** | Registry Isolation & Automated Promotion Gate | การแยก Non-Prod Registry กับ Prod Registry ขาดจากกัน ไม่มีคน push เข้า Prod Registry ตรงได้ ต้องผ่าน Automated Gate (Skopeo/Crane) ที่ตรวจ Sig/SBOM/CVE/UAT/CR ก่อน copy exact digest | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md) |
 | **OCI Metadata / Labels** | Open Container Initiative Metadata Labels | ข้อมูลกำกับที่ CI ฝังไว้ใน image (source repo, commit SHA, version, ticket ID, pipeline run URL) เพื่อใช้ตรวจสอบย้อนกลับ (Traceability) | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md) |
 | **Defect Batching Window & Tiered Verification** | Defect Batching & Tiered Verification | การรวบ non-blocker bugfix เป็นรอบก่อนตัด `rc.(N+1)` และแยก Automated SIT Suite 100% ออกจาก Targeted Manual Regression พร้อม Dual Sign-off เพื่อรับมือ Manual QA ที่ช้า | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md) |
 | **Cross-Repo Release Manifest** | Cross-Repo Release Manifest (`release-manifest.yaml`) | ไฟล์ประกาศชุด artifact digests ของหลาย repo ที่ต้องปล่อยร่วมกัน พร้อมกำหนด `deploy_wave`, `rollback_wave` และ Parent Change Ticket เดียว | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md) |
 | **Runtime Configuration Injection** | 12-Factor Externalized / Runtime Config Injection | การฉีดค่า config เฉพาะ environment (URL, timeout, secret) ตอน runtime ผ่าน ConfigMap/Env/Secret Manager (หรือ `/env-config.js` สำหรับ SPA) แทนการ bake ลง image หรือ JS bundle | [02-release-and-artifact-promotion.md](02-release-and-artifact-promotion.md), [05-application-adaptations.md](05-application-adaptations.md) |
+| **Code-Config Coupling / Expand-First Config** | Code-Config Coupling & Expand-First Config | กติกาการเพิ่ม ConfigMap/Secret reference ใหม่แบบ backward-compatible (ไม่ลบ key ที่ `N-1` ใช้อยู่ และมี safe default) ก่อนหรือพร้อม Promotion PR เพื่อให้ rollback กลับ `N-1` ได้เสมอ | [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md) |
+| **Out-of-Band Promotion Pipeline** | Out-of-Band Registry Promotion Pipeline | Pipeline ที่แยกสิทธิ์และ runner ขาดจาก App CI สำหรับตรวจ attestation (Sig/SBOM/CVE/UAT/CR) และ copy exact digest จาก `nonprod-registry` → `prod-registry` | [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md) |
+| **Pull-Based CD (ArgoCD / Flux)** | Pull-Based Continuous Delivery | กลไกที่ GitOps Controller ภายใน cluster ดึง desired state จาก GitOps Repo `main` เองพร้อม Continuous Reconciliation โดยไม่ต้องเก็บ Prod Kubeconfig ใน CI pipeline | [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md) |
 | **SRI** | Subresource Integrity | ค่า checksum ที่ใช้ตรวจสอบความถูกต้องของ static bundle/asset (เช่น JS/CSS บน CDN/Object Storage) เมื่อ promote ข้าม bucket | [05-application-adaptations.md](05-application-adaptations.md) |
 
 ---
@@ -99,6 +102,7 @@
 | **SPA / SSR** | Single-Page Application / Server-Side Rendering | รูปแบบ Web Frontend เช่น React/Angular/Vue (SPA) หรือ Next.js/Nuxt (SSR) ที่ต้องระวังการ bake env variables ลง bundle ตอน build | [05-application-adaptations.md](05-application-adaptations.md) |
 | **Non-Container / Hybrid Runtime** | Non-Container / Hybrid Runtime Artifacts | ระบบที่ไม่ได้รันบน K8s/Container เช่น VM (`.jar`/`.war`/RPM/IIS), Batch Scheduler (Control-M/Autosys), API Gateway Config (ใช้ Versioned Package Bundle + SHA-256) | [05-application-adaptations.md](05-application-adaptations.md) |
 | **Quarantine / Vendor Intake Pipeline** | Quarantine / Black-Box Vendor Intake Pipeline | Pipeline แยกสำหรับรับ binary/image จาก Vendor ภายนอก เพื่อสแกน Malware/SCA/SBOM/License และ Re-sign ด้วย Internal KMS Key ก่อนเข้า Non-Prod Registry | [05-application-adaptations.md](05-application-adaptations.md) |
+| **GitOps Repo Topology (1-to-1 / Domain / Central)** | GitOps Repository Mapping Topology | รูปแบบการจับคู่ App Repo กับ GitOps Repo 3 แบบ (**1-to-1** สำหรับ Tier 1, **Domain/Squad** ค่าเริ่มต้นที่แนะนำ, และ **Central** ที่ไม่แนะนำเมื่อเกิน 15–20 services) ตาม trade-off ด้าน SoD, blast radius และ PR contention | [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md) |
 
 ---
 

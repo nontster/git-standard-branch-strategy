@@ -73,6 +73,8 @@ payment-transfer-service-gitops/       # Deployment/Config Repo (Ops/Platform/RM
 ```
 *(สังเกตว่า `@payment-dev-team` **ไม่มีสิทธิ์ approve** ใน `/envs/uat/`, `/envs/staging/` และ `/envs/prod/`)*
 
+> **รายละเอียดการนำไป implement จริง:** ดู **GitOps Branching Model & Repo Topology**, **Role × Repo Workflow Matrix ครบทุกบทบาท**, **4-Eyes PR Creator vs Approver**, **Developer Code-Config Coupling** และ **CI/CD Pipeline Blueprint 4 สาย + Cross-Repo Trust Boundaries** ได้ที่ [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md)
+
 ### 3.3 Registry Isolation & Automated Promotion Gate
 
 - **Non-Prod Registry (`nonprod-registry`):** CI pipeline มีสิทธิ์ push เฉพาะ artifact ที่ build จาก pipeline และ pull ได้จากคลัสเตอร์ DEV, SIT, UAT, Staging เท่านั้น
