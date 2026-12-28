@@ -84,7 +84,8 @@ payment-transfer-service-gitops/       # Deployment/Config Repo (Ops/Platform/RM
   3. ตรวจสอบ **Container Vulnerability Scan** (ไม่มี Critical/High CVE ที่ไม่มี Approved Security Exception)
   4. ตรวจสอบ **Test Attestation** (SIT, UAT, Staging pass และ Signed UAT Business Sign-off)
   5. ตรวจสอบ **Approved Change Ticket (CAB)** จาก ITSM (เช่น ServiceNow/Jira Service Management)
-  6. คัดลอก **Exact Byte-for-Byte Manifest & Digest (`@sha256:...`)** จาก `nonprod-registry` → `prod-registry` พร้อม re-sign หรือแนบ promotion attestation
+  6. ตรวจสอบ **Prod Descendant Gate (Fail-Closed):** อ่าน source commit SHA ของ candidate artifact จาก **signed SLSA provenance** ของ digest `@sha256:...` (ห้ามรับจาก input ของผู้ใช้/PR) และตรวจว่าเป็นลูกหลานของ `prod-live` (`git merge-base --is-ancestor <prod-live> <candidate-commit>`) — ใช้บังคับทั้ง `release/*` และ `hotfix/*` เพื่อกัน Regression Ghost / unauthorized functional rollback ทุกกรณี *(ข้อยกเว้นเดียว: Rollback ที่ประกาศชัดใน Incident/Change Ticket ที่อนุมัติแล้ว เช่น ถอยกลับ digest เดิม `v1.3.0` โดยบันทึก ticket ID และผู้อนุมัติใน Audit Evidence Package — ดู [04-governance-and-compliance-gates.md](04-governance-and-compliance-gates.md) และ [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md))*
+  7. คัดลอก **Exact Byte-for-Byte Manifest & Digest (`@sha256:...`)** จาก `nonprod-registry` → `prod-registry` พร้อม re-sign หรือแนบ promotion attestation
 
 ---
 
@@ -134,7 +135,7 @@ sequenceDiagram
 | **2. SIT Deploy** | PR อัปเดต `envs/sit` → GitOps sync | Digest เดิม | System Integration Tests + Contract Tests ผ่าน |
 | **3. UAT Promote** | PR promote Digest เดิมเข้า `envs/uat` | Digest เดิม | UAT Test Report + Business Owner Sign-off |
 | **4. Staging Promote** | PR promote Digest เดิมเข้า `envs/staging` | Digest เดิม | Prod-like Smoke, Regression, Performance/Load, Failover & DAST ผ่าน |
-| **5. Registry Promote** | Automated Promotion Gate ทำงานหลัง CR อนุมัติ | Copy digest → `prod-registry/...@sha256:...` | Digest ตรงกัน 100% + Promotion Attestation |
+| **5. Registry Promote** | Automated Promotion Gate ทำงานหลัง CR อนุมัติ | Copy digest → `prod-registry/...@sha256:...` | Digest ตรงกัน 100% + **Prod Descendant Gate pass** + Promotion Attestation |
 | **6. Prod Deploy** | Ops merge PR `envs/prod` → Canary / Blue-Green Rollout | `prod-registry/...@sha256:...` | Traffic 100%, SLO/Error Budget ปกติ, Business & Reconciliation OK |
 | **7. Finalize** | Merge `release/x.y.z` → `main` + Signed Tag `vX.Y.Z` | Tag `vX.Y.Z` ผูกกับ digest ที่รันจริง | `main` ตรงกับ Production + Lock `release/x.y.z` |
 

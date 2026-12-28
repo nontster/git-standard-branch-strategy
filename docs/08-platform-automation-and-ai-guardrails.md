@@ -50,7 +50,7 @@ sequenceDiagram
 
 1. **Event-Driven Auto-Draft PR & Bake Timer:**
    - ทันทีที่ GitOps Controller (เช่น ArgoCD / Argo Rollouts) รายงานว่า Production traffic ถึง `100%` และอยู่ในสถานะ Healthy ให้ Platform Automation เปิด **Draft Finalization PR** (`release/x.y.z → main`) อัตโนมัติทันที
-   - เริ่มจับเวลา **Bake Timer** (เช่น 24 ชั่วโมง หรือรอ event ยืนยันว่าจบ EOD financial batch cut-off) และผูก ticket อ้างอิงกับ PR
+   - เริ่มจับเวลา **Bake Timer** (เช่น 24 ชั่วโมง หรือรอ event ยืนยันว่าจบ EOD financial batch cut-off) และผูก ticket อ้างอิงกับ PR — **หากมี P1 hotfix deploy ทับระหว่าง Bake Window การอัปเดต `prod-live` จะรีเซ็ต Bake Timer สำหรับ commit ของ hotfix** ([03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md))
 2. **SLO-Driven Readiness & Escalation:**
    - เมื่อครบ Bake Window และผลตรวจจาก Monitoring (Prometheus SLO / error rate / latency) รวมถึง Financial Reconciliation = `PASS` ให้ automation เปลี่ยนสถานะ PR เป็น **Ready-for-Review** อัตโนมัติ
    - ส่งแจ้งเตือนไปยัง Release Manager และ SRE Lead (ผ่าน Slack/Teams/ITSM) และตั้ง **Escalation SLA** (เช่น แจ้งซ้ำและ escalate หัวหน้าทีมหาก PR ยังไม่ถูก merge เกิน 4 ชั่วโมงหลังครบ bake window)
@@ -62,31 +62,48 @@ sequenceDiagram
 ### 2.2 ป้องกัน "Clone / แตก Branch จาก `main` ที่ไม่ใช่เวอร์ชันล่าสุด" (Stale-Base Prevention)
 
 1. **Read-Only Ref `prod-live` ชี้ตรง Production จริง:**
-   - ให้ CD pipeline อัปเดต read-only tag/ref ชื่อ `prod-live` ให้ชี้ไปยัง commit ที่รันอยู่บน Production จริงเสมอ (แม้ยังอยู่ในช่วง Bake Window ที่ `release/x.y.z` ยังไม่ merge เข้า `main`)
+   - ให้ CD pipeline อัปเดต read-only tag/ref ชื่อ `prod-live` *(หรือ `<service>/prod-live` สำหรับ Golden Path 2 Monorepo ตาม [06-monorepo-paved-road.md](06-monorepo-paved-road.md))* ให้ชี้ไปยัง commit ที่รันอยู่บน Production จริงเสมอ (เมื่อ rollout Healthy 100% เท่านั้น แม้ยังอยู่ในช่วง Bake Window ที่ `release/x.y.z` ยังไม่ merge เข้า `main`)
    - ทำให้ทุกเครื่องมือ (CI, CLI, Backstage, AI Agent) ตรวจพบทันทีเมื่อ `prod-live != origin/main`
 2. **Developer Portal (Backstage) / Internal CLI Scaffolding & Git Hooks:**
-   - ให้ Developer สร้าง `feature/*` ผ่าน Internal CLI หรือ Developer Portal แทนการรัน `git checkout -b` จาก local clone เก่า
-   - บังคับ `git fetch` และเปรียบเทียบ local `HEAD` กับ `origin/main` และ `prod-live` ก่อนเริ่มงาน — หาก local ล้าหลังให้บังคับ sync และหากอยู่ในช่วง Bake Window (`prod-live != origin/main`) ให้แสดง banner เตือนชัดเจนว่า Production กำลังรัน `release/x.y.z` อยู่
+   - ให้ Developer สร้าง `feature/*` และ `hotfix/*` ผ่าน Internal CLI หรือ Developer Portal แทนการรัน `git checkout -b` จาก local clone เก่า
+   - บังคับ `git fetch` และเปรียบเทียบ local `HEAD` กับ `origin/main` และ `prod-live` ก่อนเริ่มงาน:
+     - สำหรับ `feature/*`: หาก local ล้าหลังให้บังคับ sync และหากอยู่ในช่วง Bake Window (`prod-live != origin/main`) ให้แสดง banner เตือนชัดเจนว่า Production กำลังรัน `release/x.y.z` อยู่
+     - **สำหรับ `hotfix/*`:** **บังคับใช้ `prod-live` (หรือ `<service>/prod-live`) เป็น base เสมอ** — ปฏิเสธ/บล็อกการสร้าง `hotfix/*` จาก `main` หาก `prod-live != origin/main` (ป้องกัน unauthorized functional rollback ตาม [03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md))
 3. **CI Stale-Base & `prod-live` Ancestry PR Check:**
    - เปิด Git Branch Protection *"Require branches to be up to date before merging"*
-   - เพิ่ม CI check บนทุก `feature/*` และ `release/*` PR เพื่อตรวจความสดใหม่ของ base branch และติด label `stale-base` อัตโนมัติทันทีที่ `origin/main` หรือ `prod-live` ขยับ:
+   - เพิ่ม CI check บนทุก `feature/*`, `release/*` และ **`hotfix/*`** PR เพื่อตรวจความสดใหม่ของ base branch, บังคับให้ `hotfix/*` มี `prod-live` เป็น ancestor และติด label `stale-base` อัตโนมัติทันทีที่ `origin/main` หรือ `prod-live` ขยับ:
 
 ```bash
-# ตัวอย่างแนวคิด CI Stale-Base & Bake-Window Check บน feature/* PR
+# ตัวอย่างแนวคิด CI Stale-Base, Bake-Window & Hotfix Base Check
+BRANCH_NAME="${GITHUB_HEAD_REF:-$(git rev-parse --abbrev-ref HEAD)}"
 git fetch origin main --tags
 
-# 1. ตรวจว่า PR branch มี commit ล่าสุดของ main หรือยัง
+# 1. กรณี hotfix/* — บังคับต้องมี prod-live เป็น ancestor เสมอ (Fail-Closed)
+if [[ "$BRANCH_NAME" == hotfix/* ]]; then
+  PROD_LIVE="$(git rev-parse --verify refs/tags/prod-live^{commit})" || {
+    echo "BLOCKED: missing refs/tags/prod-live; cannot verify hotfix base."
+    exit 1
+  }
+  if ! git merge-base --is-ancestor "$PROD_LIVE" HEAD; then
+    echo "BLOCKED: hotfix branch must be based on prod-live ($PROD_LIVE), not stale main."
+    exit 1
+  fi
+  echo "PASS: hotfix branch includes prod-live ($PROD_LIVE)."
+  exit 0
+fi
+
+# 2. กรณี feature/* / release/* — ตรวจว่ามี commit ล่าสุดของ main หรือยัง
 if ! git merge-base --is-ancestor origin/main HEAD; then
   echo "STALE-BASE: Branch is behind origin/main. Please sync/rebase."
   # แนบ label "stale-base" ผ่าน Git platform API
   exit 1
 fi
 
-# 2. เตือนกรณี Production กำลัง bake release ที่ยังไม่ merge เข้า main
+# 3. เตือนกรณี Production กำลัง bake release ที่ยังไม่ merge เข้า main
 if git rev-parse --verify -q refs/tags/prod-live > /dev/null; then
-  if [ "$(git rev-parse refs/tags/prod-live)" != "$(git rev-parse origin/main)" ]; then
+  if [ "$(git rev-parse refs/tags/prod-live^{commit})" != "$(git rev-parse origin/main)" ]; then
     echo "WARNING: Active bake window detected (prod-live != origin/main)."
-    echo "Check if this feature depends on schemas/APIs in the baking release."
+    echo "For feature/*: check schema/API deps on baking release. For hotfix/*: MUST branch from prod-live."
   fi
 fi
 ```

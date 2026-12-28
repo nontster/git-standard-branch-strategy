@@ -132,7 +132,7 @@ python3 external-assessment/scripts/check-links.py   # ต้องได้ "er
 ### 7.4 ค้างอยู่ (Open Items)
 - [ ] Compliance ยืนยันเลขข้อของ สกช. 5/2566 และแนวทาง third-party risk ของ ธปท. ใน 06
 - [ ] สัมภาษณ์ทีม + VSM workshop เพื่อยืนยันตัวเลข touchpoint/re-test
-- [ ] นำ [prompts/F-06-hotfix-base-prod-live.md](prompts/F-06-hotfix-base-prod-live.md) ไปใช้แก้มาตรฐาน (รอคำสั่งผู้ใช้ + ยืนยัน Design Decision กับ Release Process Owner/SRE Lead)
+- [x] นำ [prompts/F-06-hotfix-base-prod-live.md](prompts/F-06-hotfix-base-prod-live.md) ไปใช้แก้มาตรฐานบน branch `docs/f-06-hotfix-base-prod-live` แล้ว *(รอ Release Process Owner/SRE Lead ยืนยัน Design Decisions และรอคำสั่งผู้ใช้ให้ push/เปิด PR)*
 - [x] Commit/push ผลการประเมินขึ้น `main` แล้ว (commit `51c1777`)
 
 ---
@@ -143,3 +143,4 @@ python3 external-assessment/scripts/check-links.py   # ต้องได้ "er
 | :--- | :--- | :--- |
 | 2026-12-27 | 1.0 | จัดทำรายงานฉบับแรก (README, 01–06) และไฟล์บริบทสำหรับ AI agent |
 | 2026-12-27 | 1.0.1 | เพิ่ม `prompts/F-06-hotfix-base-prod-live.md` (prompt แก้มาตรฐานตาม F-06 — ยังไม่ได้นำไปใช้) |
+| 2026-12-28 | 1.0.2 | นำ **F-06** ไปแก้มาตรฐานจริงใน `README.md` และ `docs/` (`01`, `02`, `03`, `04`, `06`, `08`, `09`, `10`) บน branch `docs/f-06-hotfix-base-prod-live`, ปรับสถานะ F-06 เป็น **Adopted** และอัปเดตลิงก์เลขบรรทัดใน `01`/`02` |

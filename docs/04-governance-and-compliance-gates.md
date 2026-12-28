@@ -114,6 +114,33 @@ git merge-base --is-ancestor origin/main HEAD || {
 | **Normal Change** | Feature release ปกติ, DB Expand/Contract migration, API change, หรือระบบที่กระทบธุรกรรมหลัก | **CAB Approval** ตามรอบปกติ + UAT Business Sign-off | **บังคับครบ 100%** |
 | **Emergency Change** | P1/P0 Hotfix หรือ override ช่วง Change Freeze | **ECAB Approval** + PIR/RCA ภายใน 24–48 ชม. | **บังคับครบ 100%** (ห้ามข้าม Security/Signing/Staging) |
 
+### 2.7 Prod Descendant Gate (Registry Promotion Gate — Fail-Closed)
+
+เพื่อป้องกัน **Regression Ghost** และ **unauthorized functional rollback** ทุกกรณี (ทั้ง `release/*` และ `hotfix/*` — เช่น กรณีมีคนแตก hotfix จาก `main` ระหว่าง Bake Window หรือ `release/1.5.0` ถูกตัดก่อนที่ hotfix บน `prod-live` จะเข้า `main`) ให้บังคับใช้ **Prod Descendant Gate** ใน **Registry Promotion Gate** (`registry-promote-gate`):
+
+- **กติกาบังคับ:** source commit SHA ของ artifact ที่จะ promote ขึ้น Production **ต้องเป็นลูกหลานของ `prod-live`** (ใน Golden Path 2 Monorepo ใช้ `<service>/prod-live` ตาม [06-monorepo-paved-road.md](06-monorepo-paved-road.md))
+- **แหล่งข้อมูลที่เชื่อถือได้:** candidate commit SHA **ต้องอ่านจาก signed SLSA provenance ของ `image@sha256:...` เท่านั้น** — ห้ามรับจาก input ของผู้ใช้หรือ PR metadata
+- **Fail-Closed & Audit:** หากไม่สามารถอ่าน provenance/ref ได้ หรือไม่เป็น descendant ให้ **BLOCK ทันที** และบันทึกผลการตรวจลง Audit Evidence Package
+- **ข้อยกเว้นเดียว:** **Declared Rollback** ที่ระบุชัดเจนใน Incident/Change Ticket ที่อนุมัติแล้ว (เช่น ถอยกลับ digest ของ `v1.3.0`) — ต้องบันทึก Ticket ID และตัวตนของผู้อนุมัติเป็นหลักฐาน
+
+```bash
+# Prod Descendant Gate (แนวคิด) — รันใน registry-promote-gate (isolated, fail-closed)
+git fetch origin --tags
+PROD_LIVE="$(git rev-parse refs/tags/prod-live^{commit})"
+# สำหรับ Golden Path 2 Monorepo: refs/tags/<service>/prod-live^{commit}
+CANDIDATE="<source commit SHA อ่านจาก signed SLSA provenance ของ image@sha256:...>"
+
+if ! git merge-base --is-ancestor "$PROD_LIVE" "$CANDIDATE"; then
+  if [ "<มี declared rollback ticket ที่อนุมัติแล้ว>" = "true" ]; then
+    echo "ALLOWED: declared rollback (<ticket-id>, approved-by=<approver>) — recorded as audit evidence"
+  else
+    echo "BLOCKED: candidate is not a descendant of prod-live (would drop changes running in Production)."
+    exit 1
+  fi
+fi
+echo "PASS: candidate $CANDIDATE is a descendant of prod-live $PROD_LIVE."
+```
+
 ---
 
 ## 3. Environment Promotion Gate Checklist
@@ -124,8 +151,8 @@ git merge-base --is-ancestor origin/main HEAD || {
 | **SIT** | Atomic feature merges into `release/*`, `vX.Y.Z-rc.N` built & signed | Unit/SAST/SCA/Container Scan, SBOM, Cosign Sig, Digest pin | Tech Lead / CI Gate |
 | **UAT** | SIT Integration + Contract tests pass on exact digest | SIT Test Report, Defect triage summary, DAST (if applicable) | QA Lead |
 | **Staging** | UAT passed + Business Sign-off (หรือ Exception ตามนโยบายสำหรับ `rc.N+1`) | UAT Sign-off record, `main`-ancestry pass, Release Scope Manifest | QA Lead + Release Manager |
-| **Prod** | Staging passed (Smoke, Regression, Load, Failover) + CR approved | Staging Report, Zero Critical/High CVE, Registry Promotion Attestation, Approved CAB CR, Rollback Plan | Business UAT + CAB + SRE Prod Ops |
-| **P1 Hotfix → Prod** | Incident P1 declared, minimal fix on `hotfix/*`, `vX.Y.Z-hf.N` | Mandatory Security/SBOM/Sign, Staging Smoke & Regression, ECAB Approval | ECAB + Incident Commander + SRE Prod Ops |
+| **Prod** | Staging passed (Smoke, Regression, Load, Failover) + CR approved + **Prod Descendant Gate pass** | Staging Report, Zero Critical/High CVE, Registry Promotion Attestation, **Prod Descendant Gate attestation (SLSA provenance vs `prod-live`)**, Approved CAB CR, Rollback Plan | Business UAT + CAB + SRE Prod Ops |
+| **P1 Hotfix → Prod** | Incident P1 declared, minimal fix on `hotfix/*` (**base: `prod-live`**), `vX.Y.Z-hf.N` | Mandatory Security/SBOM/Sign, Staging Smoke & Regression, **Prod Descendant Gate pass (or approved rollback ticket)**, ECAB Approval | ECAB + Incident Commander + SRE Prod Ops |
 
 ---
 
@@ -135,8 +162,8 @@ git merge-base --is-ancestor origin/main HEAD || {
 
 1. **Release Identity & Scope:** `vX.Y.Z`, `vX.Y.Z-rc.N`/`hf.N`, Git Commit SHA, Diff ระหว่าง `vX.Y.(prev)` กับ `vX.Y.Z` และรายการ Ticket IDs ทั้งหมด (รวมถึง feature ที่ถูก drop กลางคันพร้อมผู้อนุมัติ)
 2. **Code Review & Approval Logs:** รายชื่อ Author, Peer Reviewers, Timestamp ของทุก PR ทั้งใน App Repo และ GitOps Repo (พิสูจน์ 4-eyes และ SoD)
-3. **Artifact Integrity & Supply Chain:** Exact `image@sha256:...`, Build Pipeline Run Log (immutable), SAST/SCA/Container Scan Reports, SBOM file (SPDX/CycloneDX), Cosign Signature และ Registry Promotion Log
+3. **Artifact Integrity & Supply Chain:** Exact `image@sha256:...`, Build Pipeline Run Log (immutable), SAST/SCA/Container Scan Reports, SBOM file (SPDX/CycloneDX), Cosign Signature, Registry Promotion Log และ **ผลตรวจ Prod Descendant Gate (SLSA provenance commit vs `prod-live`)**
 4. **Testing & Sign-off Records:** SIT/UAT/Staging Test Results ที่ผูกกับ **digest เดียวกัน**, Business Owner UAT Sign-off, **Targeted Regression Impact Assessment** (กรณีใช้ Tiered Verification) และ **Signed VEX / CVE Waiver files** (ถ้ามีพร้อมวันหมดอายุและ compensating control)
 5. **Change & Deployment Records:** CAB / ECAB Ticket ID & Approval timestamp, GitOps Prod PR diff, Deployment timestamp, Canary/Verification metrics และ Post-Deploy Finalization PR (`release/*` → `main`)
-6. **Exception & Incident Records (ถ้ามี):** บันทึกการขอข้าม SIT (พร้อม Dual Sign-off), บันทึกการ **Override Change Freeze ด้วย ECAB Ticket**, บันทึก Rollback, หรือ P1 Hotfix PIR/RCA
+6. **Exception & Incident Records (ถ้ามี):** บันทึกการขอข้าม SIT (พร้อม Dual Sign-off), บันทึกการ **Override Change Freeze ด้วย ECAB Ticket**, **บันทึกข้อยกเว้น Prod Descendant Gate สำหรับ Declared Rollback (Ticket ID และผู้อนุมัติ)**, บันทึก Rollback, หรือ P1 Hotfix PIR/RCA
 7. **AI Agent / Automation Audit Trail (ถ้ามีการใช้งาน):** Service Identity ของ bot/agent, Verification Evidence Summary, tool call logs, prompt/context hash และตัวตนของ Human Approver ที่ยืนยันผลลัพธ์ (ดู [08-platform-automation-and-ai-guardrails.md](08-platform-automation-and-ai-guardrails.md))
