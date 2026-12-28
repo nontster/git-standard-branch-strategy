@@ -18,7 +18,7 @@
 | **Runtime หลัก** | Kubernetes + GitOps (ArgoCD/Flux + Argo Rollouts) และมีระบบ Non-Container ใช้ Ansible/Terraform | [02](../docs/02-release-and-artifact-promotion.md), [05](../docs/05-application-adaptations.md#L87-L96) |
 | **สภาพแวดล้อม** | DEV → SIT → UAT → Staging → Prod โดย **SIT/UAT อาจมีชุดเดียว** เพราะเชื่อมต่อ Core Banking/Mainframe/Payment Switch ที่มีปลายทางเดียว | [01 §6.3](../docs/01-branching-strategy.md#L165-L172) |
 | **ลักษณะการทำงาน** | พัฒนาหลาย feature พร้อมกัน, Business อาจสั่ง drop/defer กลาง SIT/UAT, มีหลาย release ซ้อนกัน | [01 §1](../docs/01-branching-strategy.md#L9-L11) |
-| **การทดสอบ** | ยังพึ่ง **Manual Regression 3–5 วันต่อรอบ** | [02 §5.1](../docs/02-release-and-artifact-promotion.md#L155-L161) |
+| **การทดสอบ** | ยังพึ่ง **Manual Regression 3–5 วันต่อรอบ** | [02 §5.1](../docs/02-release-and-artifact-promotion.md#L156-L162) |
 | **Change Management** | CAB รายสัปดาห์, ECAB, Change Freeze (สิ้นเดือน/วันเงินเดือนออก/ปิดงบ/เทศกาล), เริ่มมี Standard Change | [04 §2.6](../docs/04-governance-and-compliance-gates.md#L104-L115) |
 | **เครื่องมือที่ยังไม่มี** | **Feature Flag Platform** (ระบุชัดว่า "ยังไม่มี") และยังไม่ระบุว่ามี Developer Portal, Merge Queue, Test Automation Platform หรือ DORA Metrics | [README.md](../README.md#L3), [05 §6](../docs/05-application-adaptations.md#L121-L137) |
 | **ความพร้อมด้าน AI** | กำลังพิจารณานำ AI Agent มาช่วยแบบ Advisory/Draft-Only ภายใต้ SoD | [08](../docs/08-platform-automation-and-ai-guardrails.md) |
@@ -135,7 +135,7 @@ flowchart LR
 4. ถ้าแต่ละรอบ re-verify ใช้ Manual Regression 3–5 วัน และ SIT มีชุดเดียว → **release หนึ่งรอบอาจใช้ SIT 2–4 สัปดาห์** และไปบล็อก release ถัดไปต่อเนื่อง
 
 > [!WARNING]
-> สภาพนี้สร้าง **แรงกดดันให้ทีมขอข้ามด่าน** ซึ่งเอกสาร [02 §5.1](../docs/02-release-and-artifact-promotion.md#L157) ระบุไว้เองว่าเป็นความเสี่ยง — การลดเวลาวงรอบ (cycle time) จึงเป็น **มาตรการด้านความปลอดภัย** ด้วย ไม่ใช่แค่เรื่องความเร็ว
+> สภาพนี้สร้าง **แรงกดดันให้ทีมขอข้ามด่าน** ซึ่งเอกสาร [02 §5.1](../docs/02-release-and-artifact-promotion.md#L158) ระบุไว้เองว่าเป็นความเสี่ยง — การลดเวลาวงรอบ (cycle time) จึงเป็น **มาตรการด้านความปลอดภัย** ด้วย ไม่ใช่แค่เรื่องความเร็ว
 
 ### 5.3 ภาระด้านเอกสาร (Cognitive Load)
 

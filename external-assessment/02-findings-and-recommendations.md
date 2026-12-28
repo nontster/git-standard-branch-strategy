@@ -18,7 +18,7 @@
 | [F-03](#f-03) | ด่านอนุมัติโดยมนุษย์มากเกินจำเป็น (~10–12 ด่าน) และ Release Manager เป็นคอขวด | **High** | M | 🟨🟦 |
 | [F-04](#f-04) | วงจร Rebuild/Re-test ทวีคูณ บนสภาพ Manual Regression + SIT ชุดเดียว | **High** | M–L | 🟨🟦 |
 | [F-05](#f-05) | ยังไม่มีมาตรฐาน Test Strategy และ Test Data Management (PDPA/PCI) | **High** | M | 🟩🟦 |
-| [F-06](#f-06) | Hotfix แตกจาก `main` ระหว่าง Bake Window ไม่ใช่โค้ดที่รันบน Prod จริง | **High** | S | 🟩 |
+| [F-06](#f-06) | Hotfix แตกจาก `main` ระหว่าง Bake Window ไม่ใช่โค้ดที่รันบน Prod จริง — **Adopted** | **High** | S | 🟩 |
 | [F-07](#f-07) | Signed Tag `vX.Y.Z` อยู่บน merge commit ไม่ใช่ commit ที่ build จริง | Medium | S | 🟩 |
 | [F-08](#f-08) | คำเตือนเรื่อง Revert-of-Revert ไม่แม่นยำสำหรับกรณี Squash-and-Merge | Low | S | 🟩 |
 | [F-09](#f-09) | ยังไม่มี Degraded-Mode / Break-Glass / DR ของตัว Delivery Platform | Medium | M | 🟩🟦 |
@@ -118,7 +118,7 @@
 <a id="f-04"></a>
 ### F-04 — วงจร Rebuild/Re-test ทวีคูณ · **High** · M–L · 🟨🟦
 
-**หลักฐาน:** [02 §5](../docs/02-release-and-artifact-promotion.md#L143-L161) (ทุก `rc.N+1` เริ่ม SIT ใหม่); [01 §6.2](../docs/01-branching-strategy.md#L153-L163) (sync แล้ว build RC ใหม่); [01 §6.3](../docs/01-branching-strategy.md#L165-L172) (SIT ชุดเดียว); [02 §6](../docs/02-release-and-artifact-promotion.md#L165-L196) (Distributed Monolith 3–10 repos)
+**หลักฐาน:** [02 §5](../docs/02-release-and-artifact-promotion.md#L144-L162) (ทุก `rc.N+1` เริ่ม SIT ใหม่); [01 §6.2](../docs/01-branching-strategy.md#L153-L163) (sync แล้ว build RC ใหม่); [01 §6.3](../docs/01-branching-strategy.md#L165-L172) (SIT ชุดเดียว); [02 §6](../docs/02-release-and-artifact-promotion.md#L166-L197) (Distributed Monolith 3–10 repos)
 
 **ประเด็น:** ดูการคำนวณใน [01-context §5.2](01-context-and-constraint-analysis.md#52-การทวีคูณของ-rebuildre-test-re-test-amplification) — เวลาที่ใช้ SIT ต่อ release อาจยาวหลายสัปดาห์และบล็อก release อื่นต่อเป็นทอด
 
@@ -156,7 +156,9 @@
 <a id="f-06"></a>
 ### F-06 — Hotfix แตกจาก `main` ระหว่าง Bake Window ไม่ใช่โค้ดที่รันบน Prod · **High** · S · 🟩
 
-**หลักฐาน:** [README.md L134](../README.md#L134), [01 L36](../docs/01-branching-strategy.md#L36) กำหนด base ของ `hotfix/*` = `main`; [03 L208](../docs/03-rollback-and-incident-recovery.md#L208) "Branch hotfix/1.3.1 from main"; แต่ [08 L64–L66](../docs/08-platform-automation-and-ai-guardrails.md#L64-L66) ยอมรับเองว่า **ระหว่าง Bake Window Production รัน `release/x.y.z` ที่ยังไม่ merge เข้า `main`**
+**สถานะ:** **Adopted** *(branch `docs/f-06-hotfix-base-prod-live` — แก้แล้วใน `README.md`, `docs/01-branching-strategy.md`, `docs/02-release-and-artifact-promotion.md`, `docs/03-rollback-and-incident-recovery.md`, `docs/04-governance-and-compliance-gates.md`, `docs/06-monorepo-paved-road.md`, `docs/08-platform-automation-and-ai-guardrails.md`, `docs/09-two-repo-workflows-and-cicd-pipelines.md`, `docs/10-glossary.md`; รอ Release Process Owner/SRE Lead ยืนยัน Design Decisions)*
+
+**หลักฐาน *(ณ baseline `5417bbe` — เนื้อหาเดิมถูกแทนที่แล้ว)*:** [README.md L134](../README.md#L134), [01 L36](../docs/01-branching-strategy.md#L36) กำหนด base ของ `hotfix/*` = `main`; [03 L208](../docs/03-rollback-and-incident-recovery.md#L208) "Branch hotfix/1.3.1 from main"; แต่ [08 L64–L66](../docs/08-platform-automation-and-ai-guardrails.md#L64-L66) ยอมรับเองว่า **ระหว่าง Bake Window Production รัน `release/x.y.z` ที่ยังไม่ merge เข้า `main`**
 
 **สถานการณ์ความเสี่ยง:** Prod รัน `v1.4.0` (อยู่ใน Bake 24 ชม.) → เกิด P1 ที่ไม่เกี่ยวกับ 1.4.0 → ทีมแตก `hotfix/1.3.1` จาก `main` (= `v1.3.0`) ตามมาตรฐาน → build `v1.3.1-hf.1` → deploy → **ฟีเจอร์ทั้งหมดของ 1.4.0 หายจาก Prod โดยไม่มีใครตั้งใจ** และ schema Expand ของ 1.4.0 ยังอยู่ (ต้องพึ่ง Expand-Contract ช่วยไว้) — ในบริบทธุรกรรมการเงิน นี่คือ **unauthorized functional rollback**
 
@@ -231,7 +233,7 @@
 <a id="f-12"></a>
 ### F-12 — การอ้างอิงกฎเกณฑ์ยังกว้าง ไม่มี Control Catalog · Medium · S–M · 🟩
 
-**หลักฐาน:** [README.md L3](../README.md#L3) และ [10 Glossary](../docs/10-glossary.md) อ้าง "ธปท. / PCI-DSS / ISO 27001" แบบกว้างโดยไม่ระบุข้อ; ไม่มีการกำหนดระยะเวลาจัดเก็บหลักฐาน ([04 §4](../docs/04-governance-and-compliance-gates.md#L134) เขียนว่า "ตามที่กฎหมายกำหนด"); ไม่กล่าวถึง PDPA
+**หลักฐาน:** [README.md L3](../README.md#L3) และ [10 Glossary](../docs/10-glossary.md) อ้าง "ธปท. / PCI-DSS / ISO 27001" แบบกว้างโดยไม่ระบุข้อ; ไม่มีการกำหนดระยะเวลาจัดเก็บหลักฐาน ([04 §4](../docs/04-governance-and-compliance-gates.md#L161) เขียนว่า "ตามที่กฎหมายกำหนด"); ไม่กล่าวถึง PDPA
 
 **ข้อเสนอแนะ:**
 1. สร้าง **Control Catalog** ที่มี ID (เช่น `SDLC-SOD-01`) → ข้อกำหนดที่อ้างอิง → วิธีตรวจอัตโนมัติ → หลักฐานที่เก็บ (ตัวอย่างใน [06 §2](06-standards-and-regulatory-mapping.md#2-ตัวอย่างโครงสร้าง-control-catalog))
@@ -243,7 +245,7 @@
 <a id="f-13"></a>
 ### F-13 — ทางเลือกเครื่องมือหลายตัวต่อหนึ่งความสามารถ · Medium · S · 🟩
 
-**หลักฐาน:** [04 §2.3](../docs/04-governance-and-compliance-gates.md#L50-L60) (Semgrep/SonarQube/Checkmarx, Trivy/Grype/Clair), [04 §2.4](../docs/04-governance-and-compliance-gates.md#L85) (Kyverno **หรือ** OPA), [02 §7](../docs/02-release-and-artifact-promotion.md#L202) (Jenkins/GitLab/GitHub)
+**หลักฐาน:** [04 §2.3](../docs/04-governance-and-compliance-gates.md#L50-L60) (Semgrep/SonarQube/Checkmarx, Trivy/Grype/Clair), [04 §2.4](../docs/04-governance-and-compliance-gates.md#L85) (Kyverno **หรือ** OPA), [02 §7](../docs/02-release-and-artifact-promotion.md#L203) (Jenkins/GitLab/GitHub)
 
 **ผลกระทบ:** แต่ละทีมเลือกต่างกัน → รูปแบบหลักฐานไม่เหมือนกัน, policy ต้องเขียนหลายภาษา, ทีม Platform ต้องดูแลหลาย stack
 
@@ -287,7 +289,7 @@
 <a id="f-17"></a>
 ### F-17 — Rebase Thrash จาก "Require up-to-date" + Stale-Base hard-fail · Medium · S–M · 🟦
 
-**หลักฐาน:** [08 L71–L83](../docs/08-platform-automation-and-ai-guardrails.md#L71-L83)
+**หลักฐาน:** [08 L73–L100](../docs/08-platform-automation-and-ai-guardrails.md#L73-L100)
 
 **ประเด็น:** เมื่อมีหลาย PR รอ merge ทุกครั้งที่ base ขยับ ทุก PR ต้อง update และรัน CI ใหม่ → ทีมเสียเวลาเป็นวงจร
 
@@ -348,7 +350,7 @@ AI Agent ใน [08](../docs/08-platform-automation-and-ai-guardrails.md) คว
 <a id="f-22"></a>
 ### F-22 — AI Governance ควรผูกกับกรอบสากลและวัดความแม่นยำ · Low · S · 🟩
 
-**หลักฐาน:** [08 §4](../docs/08-platform-automation-and-ai-guardrails.md#L108-L136) ครบถ้วนดีในด้านสิทธิ์และ privacy
+**หลักฐาน:** [08 §4](../docs/08-platform-automation-and-ai-guardrails.md#L125-L153) ครบถ้วนดีในด้านสิทธิ์และ privacy
 
 **ข้อเสนอแนะ:** อ้างอิง **ISO/IEC 42001** และ **NIST AI RMF 1.0**; กำหนด **ตัวชี้วัดคุณภาพของ Agent** (precision/recall ของ semantic conflict, อัตรา draft PR ที่ถูกแก้/ปฏิเสธ), **kill-switch ของ Agent** และงบประมาณการใช้งาน — งานวิจัย DORA 2024 พบว่าการเพิ่มการใช้ AI สัมพันธ์กับ delivery stability ที่ลดลง จึงยิ่งยืนยันหลัก "Deterministic Gate Always Wins" ของเอกสาร
 

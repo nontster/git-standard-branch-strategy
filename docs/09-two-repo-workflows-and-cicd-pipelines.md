@@ -134,7 +134,7 @@ flowchart LR
   APPCI -->|"Push @sha256"| NPREG
   APPCI -->|"Auto-PR envs/sit"| GOPR
   NPREG --> P3
-  P3 -->|"Verify Sig/SBOM/CVE/UAT/CR + Copy Digest"| PREG
+  P3 -->|"Verify Sig/SBOM/CVE/UAT/CR/Prod-Descendant + Copy Digest"| PREG
   P3 -->|"Auto-PR envs/prod"| GOPR
   GOPR --> P2
   P2 -->|"Merge main"| ARGO
@@ -169,7 +169,7 @@ flowchart LR
 ทำงานบน **isolated runner / project ที่แยกจาก App Repo CI โดยสิ้นเชิง** (ไม่มี Dev คนใดแก้ไขโค้ดของ pipeline นี้ได้):
 
 1. **Trigger:** Manual approval โดย Release Manager หรือ webhook จาก ITSM เมื่อสถานะ `Staging = PASS` และ `Change Ticket (CHG-...) = APPROVED`
-2. **Verification (Fail-Closed):** ตรวจสอบครบทั้ง 5 รายการบน **exact digest เดียวกัน**: (1) Cosign Signature & SLSA provenance, (2) SBOM attached, (3) Zero Critical/High CVE (หรือมี valid `.security/cve-waivers.yaml` VEX ที่ยังไม่หมดอายุ), (4) SIT/UAT/Staging Test Attestations + Business UAT Sign-off, (5) Valid Change Ticket & Freeze Check
+2. **Verification (Fail-Closed):** ตรวจสอบครบทั้ง 6 รายการบน **exact digest เดียวกัน**: (1) Cosign Signature & SLSA provenance, (2) SBOM attached, (3) Zero Critical/High CVE (หรือมี valid `.security/cve-waivers.yaml` VEX ที่ยังไม่หมดอายุ), (4) SIT/UAT/Staging Test Attestations + Business UAT Sign-off, (5) Valid Change Ticket & Freeze Check, **(6) Prod Descendant Gate** *(อ่าน source commit SHA จาก signed SLSA provenance ของ digest และตรวจ `git merge-base --is-ancestor <prod-live> <candidate>`; fail-closed ยกเว้น Declared Rollback Ticket ที่อนุมัติแล้ว — ดู [04-governance-and-compliance-gates.md](04-governance-and-compliance-gates.md))*
 3. **Byte-for-Byte Promotion (No Rebuild):** รัน `crane copy` หรือ `skopeo copy` คัดลอก image manifest & digest จาก `nonprod-registry` → `prod-registry` พร้อมแนบ promotion attestation
 4. **Handoff:** เรียก `gitops-promote-bot` เปิด PR อัปเดต `/envs/prod/kustomization.yaml` (ระบุ `prod-registry.internal/...@sha256:...` + CR ID + Promotion Attestation link) เพื่อรอ `@release-managers` + `@sre-prod-operators` approve
 
@@ -179,7 +179,7 @@ flowchart LR
 2. **Runtime Admission Control:** Kyverno / OPA Gatekeeper ตรวจสอบซ้ำระดับ runtime ว่า image มาจาก `prod-registry`, ระบุ `@sha256:...` และ signature ถูกต้องก่อนสร้าง Pod
 3. **PreSync DB Migration:** รัน Liquibase Migration Image (`db_migrator_role`) ให้ผ่าน 100% ก่อนปล่อย App Pod ใหม่ ([07-database-migration-liquibase.md](07-database-migration-liquibase.md))
 4. **Progressive Rollout & Auto-Abort:** ปล่อย Canary (`5% → 25% → 50% → 100%`) ตรวจ Prometheus AnalysisTemplate หาก error rate/latency เกิน SLO จะ abort และสลับ traffic กลับ `N-1` ทันที
-5. **Post-Rollout Feedback Loop:** เมื่อ Prod Healthy `100%` ส่ง event ไปยัง Platform Automation เพื่ออัปเดต `prod-live` ref และเปิด **Auto-Draft Finalization PR (`release/* → main`)** + เริ่มนับ Bake Timer ([08-platform-automation-and-ai-guardrails.md](08-platform-automation-and-ai-guardrails.md))
+5. **Post-Rollout Feedback Loop:** **เฉพาะเมื่อ Prod Healthy `100%` เท่านั้น** (ห้ามอัปเดตระหว่าง canary < 100%) ส่ง event ไปยัง Platform Automation เพื่ออัปเดต `prod-live` *(หรือ `<service>/prod-live`)* และเปิด **Auto-Draft Finalization PR (`release/* → main`)** + เริ่มนับ Bake Timer *(หรือรีเซ็ต Bake Timer หากเป็น P1 hotfix ระหว่าง Bake Window ตาม [03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md) และ [08-platform-automation-and-ai-guardrails.md](08-platform-automation-and-ai-guardrails.md))*
 
 ### 4.5 Cross-Repo Credential & Trust Boundary Matrix
 
@@ -189,6 +189,6 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **`app-ci` (`ci-build-bot`)** | OIDC + Scoped GitHub App *(เฉพาะ App Repo + Non-Prod Registry)* | Push `nonprod-registry`; Sign ด้วย Non-Prod/Build KMS; เปิด PR ไป GitOps **`envs/dev/` & `envs/sit/`** เท่านั้น; สร้าง tag บน App Repo `main` | Push `prod-registry`, เปิด/merge PR `envs/prod/`, approve PR, เข้าถึง Cluster credentials |
 | **`gitops-pr-ci`** | Read-Only OIDC + Registry Inspect Role | อ่าน GitOps PR diff, inspect metadata/signature บน `nonprod-registry` & `prod-registry`, อ่านสถานะ ITSM/Freeze Calendar | เขียน/merge branch, copy ข้าม registry, deploy cluster |
-| **`registry-promote-gate`** | Dedicated Isolated OIDC Identity *(managed by Platform/AppSec)* | Read `nonprod-registry`, Verify KMS PubKey & ITSM API, **Write `prod-registry`**, trigger `gitops-promote-bot` เปิด PR **`envs/prod/`** | Rebuild source code, แก้ไข App Repo, approve/merge GitOps PR, deploy cluster ตรง |
+| **`registry-promote-gate`** | Dedicated Isolated OIDC Identity *(managed by Platform/AppSec)* | Read `nonprod-registry`, **Read-Only App Repo (`refs/tags` เช่น `prod-live` / `<service>/prod-live` สำหรับ Prod Descendant Gate)**, Verify KMS PubKey & ITSM API, **Write `prod-registry`**, trigger `gitops-promote-bot` เปิด PR **`envs/prod/`** | Rebuild source code, แก้ไข App Repo, approve/merge GitOps PR, deploy cluster ตรง |
 | **`gitops-promote-bot`** | Scoped GitHub App *(GitOps Repo Pull-Request-Write Only)* | เปิด Promotion PR (`envs/uat`, `staging`, `prod`) พร้อมแนบ attestation metadata | Approve PR, merge PR, push ตรงเข้า `main` |
 | **`ArgoCD Prod Controller`** | In-Cluster ServiceAccount + Read-Only Deploy Key / App | **Read-Only** GitOps Repo `main`, **Pull-Only** `prod-registry`, apply manifests ใน Production Cluster | Push กลับ GitOps `main`, pull จาก `nonprod-registry` หรือ public registry |

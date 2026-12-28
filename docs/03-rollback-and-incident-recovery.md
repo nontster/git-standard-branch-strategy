@@ -191,6 +191,36 @@ flowchart TD
 
 ใช้เฉพาะเมื่อเกิด **P1 / P0 Incident** ที่ไม่สามารถแก้ด้วยการ Rollback ไปยัง `N-1` ได้ (เช่น Zero-day security issue, บั๊กที่อยู่ใน `N-1` อยู่แล้ว หรือ data-integrity fix ที่ต้อง roll-forward)
 
+### 6.1 Decision Flow เมื่อเกิด P1 ระหว่าง Rollout หรือ Bake Window
+
+เพื่อป้องกัน **unauthorized functional rollback** (เช่น Prod กำลัง bake `v1.4.0` แต่ทีมแตก hotfix จาก `main` ที่ยังอยู่ที่ `v1.3.0` ทำให้ฟีเจอร์ของ `1.4.0` หายจาก Prod) ให้ประเมินตามลำดับ 3 ข้อนี้ก่อนเสมอ:
+
+1. **อยู่ระหว่าง Canary / Progressive Rollout (ยังไม่ถึง 100%):** สั่ง **abort rollout** ตามหัวข้อ 1 และ 3 ก่อนเสมอ *(เนื่องจาก `prod-live` จะถูกอัปเดตเมื่อ rollout Healthy 100% เท่านั้น ตาม [09-two-repo-workflows-and-cicd-pipelines.md](09-two-repo-workflows-and-cicd-pipelines.md))* แล้วจึงประเมินข้อ 2 หรือข้อ 3
+2. **อยู่ใน Bake Window (traffic 100%) และ P1 เกิดจาก release ที่กำลัง bake:** ใช้ **In-Bake Rollback** (หัวข้อ 3) ก่อนเสมอ — **ไม่ใช่ hotfix**
+3. **อยู่ใน Bake Window และ P1 *ไม่เกี่ยวกับ* release ที่กำลัง bake** *(หรือไม่อยู่ใน Bake Window โดย `prod-live == origin/main`)*:
+   - แตก `hotfix/<x.y.(z+1)>` จาก **`prod-live`** (commit ที่รันบน Production จริง) — เมื่อไม่อยู่ใน Bake Window `prod-live == origin/main` ผลลัพธ์เท่ากับกติกาเดิม; เมื่อกำลัง bake `v1.4.0` ให้แตก `hotfix/1.4.1` จาก commit ของ `release/1.4.0`
+   - **กรณีอยู่ใน Bake Window:** Back-merge ไปที่ **`release/1.4.0` (release ที่กำลัง bake) ไม่ใช่ `main`** — เพราะการ merge เข้า `main` ตอนนี้จะดึงโค้ด `1.4.0` ที่ยังไม่ผ่าน bake เข้า `main` ก่อนเวลา จากนั้น **Post-Deployment Finalization** จะนำทั้ง `1.4.0` และ `1.4.1` เข้า `main` พร้อมกัน แล้ว `main`-ancestry gate จะพาไปยัง active `release/*` อื่น
+   - **Bake Timer Policy *(Design Decision — Default)*:** ให้ **เริ่มนับ Bake Window ใหม่ (Reset Bake Timer)** สำหรับ commit ของ hotfix เพราะ `prod-live` เปลี่ยนเป็น artifact ใหม่ *(ให้ Release Process Owner / SRE Lead ยืนยันนโยบายนี้ก่อนบังคับใช้จริง)*
+
+```mermaid
+flowchart TD
+  P1["P1/P0 Incident Detected on Production"] --> CAN{"Canary / Rollout < 100%?"}
+  CAN -->|"Yes"| ABT["Abort Rollout First (Section 1 & 3; prod-live unchanged)"]
+  ABT --> BAK
+  CAN -->|"No (100% Traffic)"| BAK{"In Active Bake Window? (prod-live != main)"}
+  BAK -->|"No (prod-live == main)"| HF_N["Branch hotfix/x.y.z+1 from prod-live (= main)"]
+  HF_N --> PR_N["Build + Security/SBOM/SLSA + Staging + ECAB + Prod Descendant Gate"]
+  PR_N --> BM_N["Deploy Prod -> Update prod-live -> Back-merge main + Tag + Sync active release/*"]
+  BAK -->|"Yes (Baking release/x.y.z)"| CAUSE{"Caused by Baking Release?"}
+  CAUSE -->|"Yes"| RB["Execute In-Bake Rollback (Section 3, Not Hotfix)"]
+  CAUSE -->|"No (Unrelated P1)"| HF_B["Branch hotfix/x.y.z+1 from prod-live (baking release commit)"]
+  HF_B --> PR_B["Build + Security/SBOM/SLSA + Staging + ECAB + Prod Descendant Gate"]
+  PR_B --> BM_B["Deploy Prod -> Update prod-live & Reset Bake Timer -> Back-merge baking release/* (NOT main)"]
+  BM_B --> FIN["Post-Bake Finalization Merges Release + Hotfix into main & Syncs active release/*"]
+```
+
+### 6.2 Sequence Diagram: กรณีปกติ (ไม่อยู่ใน Bake Window: `prod-live == main`)
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -205,23 +235,64 @@ sequenceDiagram
   participant Rel as Active release/* (e.g. 1.5.0)
 
   SRE->>Dev: Open P1 Incident & Authorize Hotfix
-  Dev->>App: Branch hotfix/1.3.1 from main (v1.3.0)
+  Dev->>App: Branch hotfix/1.3.1 from prod-live (= main / v1.3.0)
   Dev->>App: Minimal Fix + Regression Test (4-eyes PR)
-  App->>CI: Build v1.3.1-hf.1 + Mandatory Security/SBOM/Sign
+  App->>CI: Build v1.3.1-hf.1 + Mandatory Security/SBOM/SLSA/Sign
   CI->>Stg: Promote digest to Staging (Smoke + Targeted Regression)
   ECAB->>PGate: Approve Emergency Change Ticket (ECAB)
+  PGate->>PGate: Verify Sig/SBOM/CVE/ECAB + Prod Descendant Gate (SLSA vs prod-live)
   PGate->>Prod: Copy exact digest -> prod-registry & Deploy Prod
   SRE->>SRE: Verify Prod Health & Reconciliation
+  Prod->>App: Update read-only ref prod-live (when 100% Healthy)
   Dev->>App: Back-merge hotfix/1.3.1 -> main + Tag v1.3.1
   Dev->>Rel: Mandatory Back-merge main -> all active release/*
   Note over ECAB,SRE: Complete Post-Implementation Review (PIR) within 24-48h
 ```
 
-### กติกาสำคัญของ P1 Hotfix
-1. **Minimal Scope Only:** ห้ามแอบแฝง feature หรือ refactor อื่นที่ไม่เกี่ยวกับ P1 เข้ามาใน `hotfix/<x.y.z>`
-2. **ห้ามข้าม Mandatory Gates:** แม้จะเป็น P1 ก็ **ห้ามข้าม** 4-eyes Code Review, SAST/SCA/Container Scan, SBOM, Image Signing และ **Staging Verification** (prod-like smoke + targeted regression)
-3. **Mandatory Back-Propagation (ภายในวันเดียวกัน):**
-   - Merge `hotfix/1.3.1` → `main` และติด signed tag `v1.3.1`
-   - Merge `main` → ทุก active `release/*` (เช่น `release/1.4.0`, `release/1.5.0`) ทันที
-   - หากมี `release/*` ที่ยังไม่ sync `main` ล่าสุด **`main`-ancestry gate** ใน CI จะบล็อกไม่ให้ release นั้นขึ้น Staging/Prod
-4. **Post-Implementation Review (PIR):** บันทึก RCA, หลักฐานการทดสอบ, การอนุมัติย้อนหลัง และ action items เพื่อป้องกันการเกิดซ้ำภายใน **24–48 ชั่วโมง** (ต้องพร้อมให้ Auditor ตรวจสอบ)
+### 6.3 Sequence Diagram: กรณีอยู่ใน Bake Window (`prod-live != main`)
+
+ตัวอย่าง: Production กำลัง bake `release/1.4.0` (`prod-live` ชี้ commit ของ `1.4.0`) ขณะที่ `main` ยังอยู่ที่ `v1.3.0` และเกิด P1 ที่ไม่เกี่ยวกับ `1.4.0`:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor SRE as SRE / Incident Commander
+  actor Dev as Dev / Tech Lead
+  participant App as App Repo
+  participant CI as CI & Security Pipeline
+  participant Stg as Staging (Prod-like)
+  actor ECAB as Emergency CAB (ECAB)
+  participant PGate as Registry Promotion Gate
+  participant Prod as Production (GitOps)
+  participant Bake as Baking release/1.4.0
+  participant Rel as Other active release/* (e.g. 1.5.0)
+
+  SRE->>Dev: P1 unrelated to 1.4.0 (Not In-Bake Rollback)
+  Dev->>App: Branch hotfix/1.4.1 from prod-live (release/1.4.0 commit)
+  Dev->>App: Minimal Fix + Regression Test (4-eyes PR)
+  App->>CI: Build v1.4.1-hf.1 + Mandatory Security/SBOM/SLSA/Sign
+  CI->>Stg: Promote digest to Staging (Smoke + Targeted Regression)
+  ECAB->>PGate: Approve Emergency Change Ticket (ECAB)
+  PGate->>PGate: Verify Sig/SBOM/CVE/ECAB + Prod Descendant Gate (SLSA vs prod-live)
+  PGate->>Prod: Copy exact digest -> prod-registry & Deploy Prod (1.4.0 kept intact)
+  SRE->>SRE: Verify Prod Health & Reconciliation
+  Prod->>App: Update prod-live -> 1.4.1 commit & Reset Bake Timer
+  Dev->>Bake: Back-merge hotfix/1.4.1 -> release/1.4.0 (NOT main)
+  Note over Bake,App: After Bake passes -> Finalization merges 1.4.0 + 1.4.1 into main together
+  App->>Rel: main-ancestry sync brings 1.4.0 + 1.4.1 into active release/*
+  Note over ECAB,SRE: Complete Post-Implementation Review (PIR) within 24-48h
+```
+
+### 6.4 กติกาสำคัญของ P1 Hotfix
+1. **Mandatory Base = `prod-live`:** `hotfix/*` **ต้องแตกจาก `prod-live`** (commit ที่รันบน Production จริง) เสมอ — เมื่อไม่อยู่ใน Bake Window `prod-live == origin/main` ผลลัพธ์เท่ากับกติกาเดิม *(สำหรับ Golden Path 2 Monorepo ใช้ `<service>/prod-live` ตาม [06-monorepo-paved-road.md](06-monorepo-paved-road.md))*
+2. **Minimal Scope Only:** ห้ามแอบแฝง feature หรือ refactor อื่นที่ไม่เกี่ยวกับ P1 เข้ามาใน `hotfix/<x.y.z>`
+3. **ห้ามข้าม Mandatory Gates:** แม้จะเป็น P1 ก็ **ห้ามข้าม** 4-eyes Code Review, SAST/SCA/Container Scan, SBOM, Image Signing, SLSA Provenance, **Prod Descendant Gate** ([04-governance-and-compliance-gates.md](04-governance-and-compliance-gates.md)) และ **Staging Verification** (prod-like smoke + targeted regression)
+4. **Mandatory Back-Propagation (ภายในวันเดียวกัน):**
+   - **กรณีไม่อยู่ใน Bake Window (`prod-live == main`):**
+     - Merge `hotfix/1.3.1` → `main` และติด signed tag `v1.3.1`
+     - Merge `main` → ทุก active `release/*` (เช่น `release/1.4.0`, `release/1.5.0`) ทันที
+     - หากมี `release/*` ที่ยังไม่ sync `main` ล่าสุด **`main`-ancestry gate** ใน CI จะบล็อกไม่ให้ release นั้นขึ้น Staging/Prod
+   - **กรณีอยู่ใน Bake Window (`prod-live != main`):**
+     - Merge `hotfix/1.4.1` → **`release/1.4.0` (release ที่กำลัง bake) ไม่ใช่ `main`** และ **Reset Bake Timer** สำหรับ commit ของ hotfix
+     - เมื่อ Bake Window ผ่าน → Post-Deployment Finalization นำทั้ง `1.4.0` และ `1.4.1` เข้า `main` พร้อมกัน แล้ว `main`-ancestry gate จะบังคับให้ active `release/*` อื่น sync ตามปกติ *(ระหว่างที่ยังไม่เข้า `main`, **Prod Descendant Gate** จะบล็อก active `release/*` อื่นไม่ให้เผลอ promote ทับ `1.4.1` บน Production)*
+5. **Post-Implementation Review (PIR):** บันทึก RCA, หลักฐานการทดสอบ, การอนุมัติย้อนหลัง และ action items เพื่อป้องกันการเกิดซ้ำภายใน **24–48 ชั่วโมง** (ต้องพร้อมให้ Auditor ตรวจสอบ)

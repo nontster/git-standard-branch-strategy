@@ -79,8 +79,11 @@ flowchart LR
 | **RC Git Tag** | `vX.Y.Z-rc.N` | **`<service>/vX.Y.Z-rc.N`** |
 | **Hotfix Git Tag** | `vX.Y.Z-hf.N` | **`<service>/vX.Y.Z-hf.N`** |
 | **Final Prod Tag** | `vX.Y.Z` *(Signed)* | **`<service>/vX.Y.Z`** *(Signed บน `main` หลัง Prod verify)* |
+| **Live Prod Ref** *(Read-Only)* | `prod-live` | **`<service>/prod-live`** *(ชี้ commit ที่รันบน Prod จริงของ service นั้น)* |
 | **Image Reference** | `<registry>/<repo>:vX.Y.Z-rc.N@sha256:...` | **`<registry>/<service>:vX.Y.Z-rc.N@sha256:...`** |
 
+> **Design Decision (`<service>/prod-live`):** กำหนด read-only ref ต่อ service ให้สอดคล้องกับรูปแบบ `<service>/vX.Y.Z` เพื่อให้แต่ละ service แตก `hotfix/<service>/<x.y.z>` จาก commit ที่รันบน Prod จริงของตนเองและตรวจ **Prod Descendant Gate** ([04-governance-and-compliance-gates.md](04-governance-and-compliance-gates.md)) ได้อิสระโดยไม่กระทบ service อื่นใน monorepo *(ให้ Release Process Owner / SRE Lead ยืนยันรูปแบบชื่อ ref ก่อนบังคับใช้จริง)*
+>
 > **กติกาเพิ่มเติม:** หาก feature หนึ่งต้องแก้ทั้ง `payment-svc` และ `ledger-svc` ให้แยกปล่อยผ่าน `release/payment-svc/<x.y.z>` และ `release/ledger-svc/<x.y.z>` โดยมี **API/Event Contract แบบ Backward-Compatible (Expand-and-Contract)** เชื่อมกัน เพื่อให้แต่ละ service ปล่อยและ rollback อิสระต่อกันได้จริง
 
 ### 3.2 Path-Restriction PR Gate & Folder-Level SoD (`CODEOWNERS`)
@@ -171,13 +174,13 @@ echo "PASS: No changes affecting $SERVICE on main since merge-base."
 flowchart LR
   M1["main (Stable Prod State)"] --> RP14["release/payment-svc/1.4.0"]
   M1 --> RL21["release/ledger-svc/2.1.0"]
-  M1 --> HP["hotfix/payment-svc/1.3.1"]
+  PL["payment-svc/prod-live (= main if not baking)"] --> HP["hotfix/payment-svc/1.3.1"]
 
   RP14 -->|"Only services/payment-svc/**"| RCV1["payment-svc/v1.4.0-rc.1"]
   RL21 -->|"Only services/ledger-svc/**"| RCV2["ledger-svc/v2.1.0-rc.1"]
-  HP -->|"ECAB + Staging"| HFV["payment-svc/v1.3.1-hf.1"]
+  HP -->|"ECAB + Staging + Prod Descendant Gate"| HFV["payment-svc/v1.3.1-hf.1"]
 
-  HFV -->|"Prod Verified"| M2["main (+ tag payment-svc/v1.3.1)"]
+  HFV -->|"Prod Verified (Outside Bake)"| M2["main (+ tag payment-svc/v1.3.1)"]
   M2 -->|"Affected-Path: BLOCK (Must Sync)"| RP14
   M2 -.->|"Affected-Path: PASS (Unaffected)"| RL21
 ```
@@ -191,6 +194,8 @@ flowchart LR
    - `payment-svc` สามารถอยู่ใน UAT/Staging พร้อมกับ `ledger-svc` ที่กำลังทดสอบใน SIT หรือขึ้น Prod ได้อย่างอิสระ
    - เมื่อ `payment-svc` finalize ขึ้น `main` แล้ว `ledger-svc` จะไม่ถูกบังคับ rebuild ตราบใดที่ Affected-Path Gate ยืนยันว่าไม่มีการแก้ไขใน `services/ledger-svc/**` หรือ `libs/*` ที่พึ่งพา
 3. **P1 Emergency Hotfix:**
-   - แตก `hotfix/<service>/<x.y.z>` จาก `main` (หรือ signed tag `<service>/vX.Y.Z` ล่าสุด)
-   - Build `<service>/vX.Y.Z-hf.1` → ผ่าน Mandatory Security Gates + Staging Verification + ECAB → Prod
-   - **Mandatory Back-Propagation:** merge `hotfix/<service>/<x.y.z>` → `main` และติด tag `<service>/vX.Y.Z` → จากนั้น merge `main` กลับเข้า **ทุก active `release/<service>/*`** ของ service นั้น (และหาก hotfix มีการแก้ `libs/*` แบบ Pattern B ต้องแจ้งและ sync ทุก consumer service ที่ได้รับผลกระทบ)
+   - แตก `hotfix/<service>/<x.y.z>` จาก **`<service>/prod-live`** (commit ที่รันบน Prod จริงของ service นั้น — เท่ากับ `main` เมื่อ service นั้นไม่อยู่ใน Bake Window และไม่กระทบ service อื่นใน monorepo)
+   - Build `<service>/vX.Y.Z-hf.1` → ผ่าน Mandatory Security Gates + Staging Verification + ECAB + **Prod Descendant Gate (เทียบ `<service>/prod-live`)** → Prod
+   - **Mandatory Back-Propagation:**
+     - *กรณีไม่อยู่ใน Bake Window:* merge `hotfix/<service>/<x.y.z>` → `main` และติด tag `<service>/vX.Y.Z` → merge `main` กลับเข้า **ทุก active `release/<service>/*`** ของ service นั้น (และหาก hotfix มีการแก้ `libs/*` แบบ Pattern B ต้องแจ้งและ sync ทุก consumer service ที่ได้รับผลกระทบ)
+     - *กรณี service นั้นอยู่ใน Bake Window (`<service>/prod-live != main`):* merge `hotfix/<service>/<x.y.(z+1)>` → **`release/<service>/*` ที่กำลัง bake (ไม่ใช่ `main`)**, อัปเดต `<service>/prod-live` และรีเซ็ต Bake Timer รอ Post-Deployment Finalization นำทั้ง release และ hotfix เข้า `main` พร้อมกัน (ดู decision flow ใน [03-rollback-and-incident-recovery.md](03-rollback-and-incident-recovery.md))

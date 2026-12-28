@@ -131,7 +131,7 @@ flowchart LR
 | `feature/<ticket>-<slug>` | `main` | `release/<x.y.z>` (และ `dev` เพื่อเทสอิสระ) | พัฒนา feature ใหม่ 1 งานต่อ 1 branch |
 | `release/<x.y.z>` | `main` | `main` (หลัง Prod verified) | ประกอบเฉพาะ feature ที่เลือกสำหรับ Release `x.y.z` |
 | `bugfix/<x.y.z>-<ticket>-<slug>` | `release/<x.y.z>` | `release/<x.y.z>` | แก้ไข defect ที่พบระหว่าง SIT/UAT/Staging |
-| `hotfix/<x.y.z>` | `main` (`vX.Y.Z`) | `main` + active `release/*` | แก้ไขเหตุฉุกเฉินระดับ P1/P0 บน Production |
+| `hotfix/<x.y.z>` | **`prod-live`** *(เท่ากับ `main` เมื่อไม่อยู่ใน Bake Window)* | `main` + active `release/*` *(หรือเข้า `release/*` ที่กำลัง bake แล้วรอ Finalize)* | แก้ไขเหตุฉุกเฉินระดับ P1/P0 บน Production *(ผ่าน **Prod Descendant Gate**)* |
 | `dev` *(optional / disposable)* | `main` | **ห้าม merge ขึ้นข้างบน** | Integration sandbox ชั่วคราวสำหรับทดสอบใน DEV |
 
 ### 5.2 Environment & Artifact Matrix
