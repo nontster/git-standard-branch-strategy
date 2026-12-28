@@ -1,0 +1,103 @@
+site_name: Enterprise Branching & CI/CD Standard
+site_description: >-
+  มาตรฐานกลางด้าน Branching Strategy, Release & Artifact Promotion, Rollback
+  และ Governance/Compliance สำหรับสถาบันการเงิน
+site_url: https://nontster.github.io/git-standard-branch-strategy/
+repo_name: nontster/git-standard-branch-strategy
+repo_url: https://github.com/nontster/git-standard-branch-strategy
+edit_uri: blob/main/
+
+docs_dir: .mkdocs-src
+site_dir: site
+
+hooks:
+  - .github/mkdocs_hooks.py
+
+theme:
+  name: material
+  language: th
+  font:
+    text: Noto Sans Thai
+    code: JetBrains Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-7
+        name: สลับเป็นโหมดมืด (Dark mode)
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: light blue
+      toggle:
+        icon: material/brightness-4
+        name: สลับเป็นโหมดสว่าง (Light mode)
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.view
+
+plugins:
+  - search:
+      lang:
+        - th
+        - en
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+extra_css:
+  - stylesheets/extra.css
+
+nav:
+  - มาตรฐานหลัก (Standard):
+      - README.md
+      - "01 — Branching Strategy": docs/01-branching-strategy.md
+      - "02 — Release & Artifact Promotion": docs/02-release-and-artifact-promotion.md
+      - "03 — Rollback & Incident Recovery": docs/03-rollback-and-incident-recovery.md
+      - "04 — Governance & Compliance Gates": docs/04-governance-and-compliance-gates.md
+      - "05 — Application Adaptations": docs/05-application-adaptations.md
+      - "06 — Monorepo Paved Road": docs/06-monorepo-paved-road.md
+      - "07 — Database Migration (Liquibase)": docs/07-database-migration-liquibase.md
+      - "08 — Platform Automation & AI Guardrails": docs/08-platform-automation-and-ai-guardrails.md
+      - "09 — Two-Repo Workflows & CI/CD": docs/09-two-repo-workflows-and-cicd-pipelines.md
+      - "10 — Glossary": docs/10-glossary.md
+  - External Assessment (Advisory):
+      - external-assessment/README.md
+      - "01 — Context & Constraint Analysis": external-assessment/01-context-and-constraint-analysis.md
+      - "02 — Findings & Recommendations": external-assessment/02-findings-and-recommendations.md
+      - "03 — Behavioral & Process Changes": external-assessment/03-behavioral-and-process-changes.md
+      - "04 — Tooling & Platform": external-assessment/04-tooling-and-platform-recommendations.md
+      - "05 — Target State & Roadmap": external-assessment/05-target-state-and-roadmap.md
+      - "06 — Standards & Regulatory Mapping": external-assessment/06-standards-and-regulatory-mapping.md
+      - "AI Agent Guide (AGENTS.md)": external-assessment/AGENTS.md
+      - Adoption Prompts:
+          - "F-06 — Hotfix Base prod-live": external-assessment/prompts/F-06-hotfix-base-prod-live.md

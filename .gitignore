@@ -1,0 +1,6 @@
+.mkdocs-src/
+site/
+_site/
+.venv/
+__pycache__/
+*.pyc
