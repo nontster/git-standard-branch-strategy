@@ -133,7 +133,7 @@ python3 external-assessment/scripts/check-links.py   # ต้องได้ "er
 - [ ] Compliance ยืนยันเลขข้อของ สกช. 5/2566 และแนวทาง third-party risk ของ ธปท. ใน 06
 - [ ] สัมภาษณ์ทีม + VSM workshop เพื่อยืนยันตัวเลข touchpoint/re-test
 - [ ] นำ [prompts/F-06-hotfix-base-prod-live.md](prompts/F-06-hotfix-base-prod-live.md) ไปใช้แก้มาตรฐาน (รอคำสั่งผู้ใช้ + ยืนยัน Design Decision กับ Release Process Owner/SRE Lead)
-- [ ] ยังไม่ได้ commit/push ผลการประเมิน (รอคำสั่งผู้ใช้)
+- [x] Commit/push ผลการประเมินขึ้น `main` แล้ว (commit `51c1777`)
 
 ---
 
